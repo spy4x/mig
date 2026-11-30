@@ -8,6 +8,7 @@ import {
   NAME_MISSING,
   NAME_TOO_LONG,
 } from "../lib/field-messages.ts"
+import { ConfirmLabel } from "../components/ConfirmLabel.tsx"
 
 /*
   Booking submit island.
@@ -118,7 +119,7 @@ export default function BookingSubmit({ label, onFieldErrors }: Props) {
         busyLabel="Confirming…"
         class="w-full min-h-11 sm:min-h-9"
       >
-        {label}
+        <ConfirmLabel label={label} />
       </Button>
     </>
   )
