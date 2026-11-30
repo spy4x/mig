@@ -48,8 +48,9 @@ I built it for my own site and book my calls through it at
 <img src="docs/screenshots/email-confirmation.png" alt="The guest's confirmation email: subject &quot;Booking confirmed&quot;, the meeting's date and time in Berlin time, the meeting link, a note about the attached calendar invite, and a cancel link." width="640">
 
 **Use it if** you want one booking link for yourself. **Skip it if** you need
-teams, payments, several event types, calendar sync or thousands of bookings a
-day.
+teams, payments, several event types, slots blocked by the events already in
+your calendars, or thousands of bookings a day. mig writes each booking to one
+CalDAV calendar, but never reads your other events.
 
 ## Quick start
 

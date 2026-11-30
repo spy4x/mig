@@ -32,7 +32,7 @@ steps:
       ref: refs/tags/v[0-9]*
 
   check:
-    image: denoland/deno:debian-2.9.5
+    image: denoland/deno:debian-2.9.5@sha256:b429777c3dcff34a6488f365a1537db1640b2d48379b60f5e6206be034472463
     when:
       event: [push, pull_request, tag, manual]
     commands:
@@ -86,9 +86,9 @@ steps:
   # Dockerfile's RUN lines (deno install and every dependency it fetches) in
   # its own container, where a login would be readable by all of them. `build`
   # holds no secret and writes the image to a tar file in the workspace; `push`
-  # runs only crane, never repository code, and is the one release step that
-  # receives DOCKER_USERNAME and DOCKER_PASSWORD (enabled for the tag event
-  # only). Images are pinned by digest, so a moved tag cannot change what runs
+  # runs only crane, never repository code. Two release steps receive
+  # DOCKER_USERNAME and DOCKER_PASSWORD (enabled for the tag event only):
+  # `push` and `dockerhub-overview`, and neither runs repository code. Images are pinned by digest, so a moved tag cannot change what runs
   # next to the login. Every runtime variable is written $$ so Woodpecker
   # leaves it for the shell (see AGENTS.md, CI).
   build:
@@ -145,7 +145,7 @@ steps:
   # release over, so an error prints a warning and the step still passes. The
   # login token is held in a variable and never printed.
   dockerhub-overview:
-    image: alpine:3.22
+    image: alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
     depends_on: [push]
     environment:
       DOCKER_USERNAME:
