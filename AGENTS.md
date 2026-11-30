@@ -203,6 +203,7 @@ deno task compile      # build + deno compile (binary.ts) → ./mig
 deno task smoke:binary # start ./mig and check it serves pages
 deno task demo-video   # build, record and encode the demo video → media/demo/
 deno task demo-video:encode # re-encode media/demo/ from the last raw take
+deno task lighthouse   # Lighthouse budget of the public pages on _fresh/
 ```
 
 ## Screenshots
@@ -269,6 +270,26 @@ script. CI runs it as the `embed-check` step on every pull request and push to
 `main`; run it by hand before pushing a change to `/embed`, `BookingFlow` or the
 height script.
 
+## Lighthouse check
+
+```bash
+deno task build && deno task lighthouse
+```
+
+Every page in `scripts/lighthouse/lighthouserc.json` (`collect.url`, paths only:
+`/`, `/confirmed`, `/embed`) must score, in Lighthouse mobile, at least 95 for
+performance and 100 for accessibility, best practices and SEO, the median of
+three runs. Add a new public page to that list. `scripts/lighthouse/run.ts`
+starts `_fresh/server.js` with the placeholder host (`startApp` in
+`scripts/local-app.ts`: weekdays 09:00-17:00, no CalDAV calendar, so the booking
+page has free slots), books one slot through `POST /api/book` so `/confirmed` is
+measured on a real booking, and puts an in-process gzip proxy in front, as
+Traefik compresses in production. It runs `@lhci/cli` 0.15.1 outside `deno.json`
+and `deno.lock`, and needs Node.js and a Chromium (`CHROME_PATH`, or the newest
+one in `~/.cache/ms-playwright`). Reports land in the gitignored
+`.lighthouseci/`. CI runs it as the `lighthouse` step on every pull request and
+push to `main`.
+
 ## CI
 
 Woodpecker pipeline (`.woodpecker.yml`) on `denoland/deno:debian-2.9.5`
@@ -298,6 +319,7 @@ a `v<digit>` tag):
 | `check`              | push, PR, tag, manual | nothing                  | the commands listed above                                               |
 | `image-build`        | PR                    | nothing                  | builds the Dockerfile with kaniko, `--no-push`, no secrets              |
 | `embed-check`        | push, PR              | `check`                  | `deno task embed:check` on `check`'s `_fresh/`, in the Playwright image |
+| `lighthouse`         | push, PR              | `check`, `embed-check`   | `deno task lighthouse` on `check`'s `_fresh/`, in the Playwright image  |
 | `build`              | tag                   | `release-guard`, `check` | builds the release image into `image.tar`, no secrets                   |
 | `push`               | tag                   | `build`                  | publishes `image.tar` to Docker Hub with crane                          |
 | `dockerhub-overview` | tag                   | `push`                   | copies `docs/dockerhub.md` into the Docker Hub overview, fail-open      |

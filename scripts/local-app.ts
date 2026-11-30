@@ -1,7 +1,8 @@
 // Helpers for scripts that drive a local build of mig in a browser
-// (scripts/screenshots.ts, scripts/embed-check.ts): an in-process SMTP
-// sink, so a booking succeeds and no mail leaves the machine, a free
-// port, and a wait for the server's /health.
+// (scripts/screenshots.ts, scripts/embed-check.ts,
+// scripts/lighthouse/run.ts): an in-process SMTP sink, so a booking
+// succeeds and no mail leaves the machine, a free port, the app's start
+// with placeholder settings, and a wait for the server's /health.
 
 export interface CapturedMail {
   to: string
@@ -107,6 +108,70 @@ export function freePort(): number {
   const port = (l.addr as Deno.NetAddr).port
   l.close()
   return port
+}
+
+/** Starts the built app (`_fresh/server.js`) on 127.0.0.1:`port` with
+ *  the placeholder host the browser scripts use (Jane Doe, weekdays
+ *  09:00-17:00 in Europe/Berlin, no CalDAV calendar), so the booking
+ *  page shows free slots. Mail goes to the sink on `smtpPort`; bookings
+ *  are kept in `dataDir`. The server runs inside `timeout`, so it stops
+ *  after `deadlineSec` even when this process is killed. */
+export function startApp(opts: {
+  root: URL
+  port: number
+  smtpPort: number
+  dataDir: string
+  deadlineSec: number
+}): Deno.ChildProcess {
+  const cancelSecret = btoa(
+    String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
+  )
+  const local = `http://127.0.0.1:${opts.port}`
+  return new Deno.Command(`timeout`, {
+    args: [
+      `-k`,
+      `5`,
+      String(opts.deadlineSec),
+      Deno.execPath(),
+      `serve`,
+      `-A`,
+      `--unstable-temporal`,
+      `--host=127.0.0.1`,
+      `--port=${opts.port}`,
+      `_fresh/server.js`,
+    ],
+    cwd: opts.root,
+    clearEnv: true,
+    env: {
+      PATH: Deno.env.get(`PATH`) ?? ``,
+      HOME: Deno.env.get(`HOME`) ?? opts.dataDir,
+      ...(Deno.env.get(`DENO_DIR`)
+        ? { DENO_DIR: Deno.env.get(`DENO_DIR`)! }
+        : {}),
+      HOST_NAME: `Jane Doe`,
+      HOST_EMAIL: `jane@example.com`,
+      HOST_TZ: `Europe/Berlin`,
+      MEETING_URL: `https://video.example.com/jane-doe`,
+      WEEKLY_AVAILABILITY: `MON-FRI 09:00-17:00`,
+      SLOT_DURATION_MIN: `30`,
+      MIN_NOTICE_HOURS: `6`,
+      BOOKING_HORIZON_DAYS: `21`,
+      CANCEL_SECRET: cancelSecret,
+      SMTP_HOST: `127.0.0.1`,
+      SMTP_PORT: String(opts.smtpPort),
+      SMTP_USER: `jane@example.com`,
+      SMTP_PASSWORD: `placeholder`,
+      SMTP_FROM: `Bookings <book@example.com>`,
+      // The local sink has no TLS (mig#98).
+      SMTP_ALLOW_PLAINTEXT: `true`,
+      PUBLIC_URL: local,
+      PORT: String(opts.port),
+      DATA_PATH: `${opts.dataDir}/bookings.json`,
+      RATE_LIMIT_PER_5MIN: `100`,
+    },
+    stdout: `null`,
+    stderr: `null`,
+  }).spawn()
 }
 
 export async function waitForHealth(
