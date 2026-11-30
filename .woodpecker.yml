@@ -86,10 +86,11 @@ steps:
   # Dockerfile's RUN lines (deno install and every dependency it fetches) in
   # its own container, where a login would be readable by all of them. `build`
   # holds no secret and writes the image to a tar file in the workspace; `push`
-  # runs only crane, never repository code. Two release steps receive
-  # DOCKER_USERNAME and DOCKER_PASSWORD (enabled for the tag event only):
-  # `push` and `dockerhub-overview`, and neither runs repository code. Images are pinned by digest, so a moved tag cannot change what runs
-  # next to the login. Every runtime variable is written $$ so Woodpecker
+  # runs only crane. Two release steps receive DOCKER_USERNAME and
+  # DOCKER_PASSWORD (enabled for the tag event only): `push` and
+  # `dockerhub-overview`, and neither runs repository code. Images are
+  # pinned by digest, so a moved tag cannot change what runs next to the
+  # login. Every runtime variable is written $$ so Woodpecker
   # leaves it for the shell (see AGENTS.md, CI).
   build:
     image: martizih/kaniko:v1.28.5-alpine@sha256:6ba327d49f75147a44e39e8a977e9cde11b483832214b307ccf11f9da360693c
