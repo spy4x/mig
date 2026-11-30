@@ -225,9 +225,10 @@ and its own in-process SMTP sink, so the booking it makes succeeds and no mail
 leaves the machine. Chromium maps `meet.example.com` to that server and every
 other host name to nothing. Browser time zone and locale are fixed
 (`Europe/Berlin`, `en-US`), never the machine's own; the picked date is the
-first full weekday after today, so the dates in the pictures move with the day
-the command runs. PNGs over 400 KB are quantised with ImageMagick when it is
-installed.
+first full weekday after today (in the next month when the shown one has none
+left; `scripts/pickable-date.ts`, shared with the embed check), so the dates in
+the pictures move with the day the command runs. PNGs over 400 KB are quantised
+with ImageMagick when it is installed.
 
 Playwright is pinned inside the script (`npm:playwright@1.63.0`), not in
 `deno.json`'s imports: it is a dev-only tool outside the dependency budget. The

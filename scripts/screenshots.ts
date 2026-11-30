@@ -27,6 +27,7 @@
 // below stand in for Playwright's own types.
 
 import { freePort, startSmtpSink, waitForHealth } from "./local-app.ts"
+import { pickableDate } from "./pickable-date.ts"
 
 const PLAYWRIGHT = "npm:playwright@1.63.0"
 
@@ -419,23 +420,9 @@ async function main(): Promise<void> {
     const probe = await contextFor("light")
     const probePage = await probe.newPage()
     await probePage.goto(`${PUBLIC_URL}/`, { waitUntil: "networkidle" })
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Europe/Berlin",
-    }).format(new Date())
-    const days = probePage.locator(
-      `[data-calendar-date][aria-label$=" — 16 available"]`,
-    )
-    const dates: string[] = []
-    for (let i = 0; i < (await days.count()); i++) {
-      dates.push(
-        (await days.nth(i).getAttribute("data-calendar-date")) ?? "",
-      )
-    }
-    // A later weekday, not today, so no slot has passed while the script runs.
-    const date = dates.find((d) => d > today)
-    if (!date) {
-      throw new Error("the picker shows no fully bookable weekday after today")
-    }
+    // A later weekday, not today, so no slot has passed while the script
+    // runs; next month's when this one has none left.
+    const date = await pickableDate(probePage)
     await probe.close()
 
     const slotsVisible = (page: Page) =>
