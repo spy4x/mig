@@ -7,13 +7,14 @@
 // otherwise read localStorage/prefers-color-scheme and overwrite the
 // forced theme on the very first paint — is present.
 
-import { assert, assertFalse } from "@std/assert"
+import { assert, assertEquals, assertFalse } from "@std/assert"
 import { renderToString } from "preact-render-to-string"
 import type { ComponentProps } from "preact"
 import type { PageProps } from "fresh"
 import type { State } from "../lib/utils.ts"
 import type { Config } from "../lib/types.ts"
 import { parseWeeklyAvailability } from "../lib/availability.ts"
+import { Header } from "../components/Header.tsx"
 import App from "./_app.tsx"
 
 const FAKE_CONFIG: Config = {
@@ -293,6 +294,79 @@ Deno.test("App: no marker when a theme is forced or THEME is light or dark", () 
       `${path} THEME=${theme}: ${tag}`,
     )
   }
+})
+
+// ─── mig#148: THEME=light|dark without JavaScript ──────────────────
+
+Deno.test("App: THEME=dark renders the standalone site dark before, or without, any script", () => {
+  for (const path of ["/", "/confirmed", "/cancel"]) {
+    const html = renderToString(<App {...fakeAppProps(path, "dark")} />)
+    const tag = htmlTag(html)
+    assert(/class="[^"]*\bdark\b[^"]*"/.test(tag), `${path}: ${tag}`)
+    assert(tag.includes("color-scheme: dark"), `${path}: ${tag}`)
+    // Not forced: the script still runs and repaints a stored choice.
+    assert(html.includes("mig-theme"), `${path}: theme script`)
+  }
+})
+
+Deno.test("App: THEME=light renders the standalone site light, with no dark class", () => {
+  const tag = htmlTag(renderToString(<App {...fakeAppProps("/", "light")} />))
+  assertFalse(/class="[^"]*\bdark\b[^"]*"/.test(tag), tag)
+  assert(tag.includes("color-scheme: light"), tag)
+})
+
+Deno.test("App: the theme button's label names the theme the server paints", () => {
+  const withHeader = (theme: Config["theme"]) => {
+    const props = fakeAppProps("/", theme)
+    return renderToString(
+      <App {...props} Component={() => <Header defaultTheme={theme} />} />,
+    )
+  }
+  const dark = withHeader("dark")
+  assert(/class="[^"]*\bdark\b[^"]*"/.test(htmlTag(dark)), htmlTag(dark))
+  assert(dark.includes('aria-label="Theme: dark"'), "dark label")
+  const light = withHeader("light")
+  assertFalse(/class="[^"]*\bdark\b[^"]*"/.test(htmlTag(light)), htmlTag(light))
+  assert(light.includes('aria-label="Theme: light"'), "light label")
+})
+
+Deno.test("App: without JavaScript the theme button is hidden, since it cannot work", () => {
+  const html = renderToString(
+    <App
+      {...fakeAppProps("/")}
+      Component={() => <Header defaultTheme="auto" />}
+    />,
+  )
+  const noscript = html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] ?? ""
+  assert(
+    noscript.includes(".mig-needs-js{visibility:hidden}"),
+    `noscript hides the toggle: ${noscript}`,
+  )
+  assert(
+    /<span class="[^"]*\bmig-needs-js\b[^"]*"><button\b[^>]*aria-label="Theme: /
+      .test(html),
+    "the toggle carries the class the noscript rule hides",
+  )
+})
+
+Deno.test("styles: the dark focus ring is the same under the no-JavaScript marker on a dark system", async () => {
+  const css = await Deno.readTextFile(
+    new URL("../static/styles.css", import.meta.url),
+  )
+  const ring = /--color-primary-muted:\s*([^;]+);/
+  const dark = css.match(/(?:^|\n)\.dark\s*\{([^}]*)\}/)?.[1].match(ring)?.[1]
+  const marker = css.match(
+    /@media \(prefers-color-scheme: dark\)\s*\{\s*\[data-theme-auto\]\s*\{([^}]*)\}/,
+  )?.[1].match(ring)?.[1]
+  assert(dark, "a .dark focus ring")
+  assertEquals(marker, dark)
+})
+
+Deno.test("App: the focused skip link is centred, clear of the mark and the theme button", () => {
+  const html = renderToString(<App {...fakeAppProps("/")} />)
+  const link = html.match(/<a\b[^>]*href="#main"[^>]*>/)?.[0] ?? ""
+  assert(link.includes("focus:left-1/2"), link)
+  assert(link.includes("focus:-translate-x-1/2"), link)
 })
 
 // ─── mig#119: the house palettes ────────────────────────────────────

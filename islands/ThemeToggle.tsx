@@ -31,5 +31,6 @@ export default function ThemeToggle({ defaultTheme }: ThemeToggleProps) {
     [defaultTheme],
   )
   useEffect(() => store.attach(), [store])
-  return <LibraryThemeToggle store={store} />
+  // The class is what `NO_SCRIPT_THEME_TOGGLE_STYLE` hides without JavaScript.
+  return <LibraryThemeToggle store={store} class="mig-needs-js" />
 }
