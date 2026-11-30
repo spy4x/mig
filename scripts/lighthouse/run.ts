@@ -157,6 +157,27 @@ async function main(): Promise<number> {
   const base = `http://127.0.0.1:${port}`
   let server: Deno.ChildProcess | null = null
   let proxy: Deno.HttpServer | null = null
+  let lhci: Deno.ChildProcess | null = null
+  // A signal skips `finally`, so a killed run stops its children here.
+  // Each runs under GNU `timeout`, which passes the signal to its whole
+  // process group: Lighthouse's Chrome stops with it.
+  const onSignal = (signal: Deno.Signal) => () => {
+    for (const child of [server, lhci]) {
+      try {
+        child?.kill(`SIGTERM`)
+      } catch {
+        // Already exited.
+      }
+    }
+    Deno.removeSync(tmp, { recursive: true })
+    Deno.exit(signal === `SIGINT` ? 130 : 143)
+  }
+  const signals = [`SIGINT`, `SIGTERM`] as const
+  const handlers = signals.map((signal) => {
+    const handler = onSignal(signal)
+    Deno.addSignalListener(signal, handler)
+    return [signal, handler] as const
+  })
   try {
     server = startApp({
       root: ROOT,
@@ -184,7 +205,7 @@ async function main(): Promise<number> {
     // the repository's own.
     const lhciDir = `${tmp}/lhci`
     await Deno.mkdir(lhciDir)
-    const lhci = await new Deno.Command(`timeout`, {
+    lhci = new Deno.Command(`timeout`, {
       args: [
         `-k`,
         `5`,
@@ -206,9 +227,12 @@ async function main(): Promise<number> {
       stdin: `null`,
       stdout: `inherit`,
       stderr: `inherit`,
-    }).output()
-    return lhci.code
+    }).spawn()
+    return (await lhci.status).code
   } finally {
+    for (const [signal, handler] of handlers) {
+      Deno.removeSignalListener(signal, handler)
+    }
     if (server) {
       try {
         server.kill(`SIGTERM`)
