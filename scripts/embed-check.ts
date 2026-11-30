@@ -19,7 +19,8 @@
 // Playwright pinned here instead of in deno.json (see that script's
 // header for why it is imported through a variable). It needs
 // Playwright 1.63.0's Chromium in ~/.cache/ms-playwright; AGENTS.md
-// has the install command. CI has no Chromium, so this runs by hand.
+// has the install command. CI runs it in the `embed-check` step, on the
+// Playwright image that carries that Chromium.
 
 import { freePort, startSmtpSink, waitForHealth } from "./local-app.ts"
 
