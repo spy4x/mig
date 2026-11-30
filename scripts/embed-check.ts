@@ -19,9 +19,11 @@
 // Playwright pinned here instead of in deno.json (see that script's
 // header for why it is imported through a variable). It needs
 // Playwright 1.63.0's Chromium in ~/.cache/ms-playwright; AGENTS.md
-// has the install command. CI has no Chromium, so this runs by hand.
+// has the install command. CI runs it in the `embed-check` step, on the
+// Playwright image that carries that Chromium.
 
 import { freePort, startSmtpSink, waitForHealth } from "./local-app.ts"
+import { pickableDate } from "./pickable-date.ts"
 
 const PLAYWRIGHT = "npm:playwright@1.63.0"
 const ROOT = new URL("../", import.meta.url)
@@ -85,18 +87,9 @@ function focusedId(frame: Frame): Promise<unknown> {
   return frame.evaluate(`document.activeElement?.id ?? ""`)
 }
 
-/** The first fully bookable weekday after today, from the calendar. */
-async function pickableDate(frame: Frame): Promise<string> {
-  const today = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Berlin",
-  }).format(new Date())
-  const cells = frame.locator(DATE_CELL)
-  await cells.first().waitFor()
-  for (let i = 0; i < (await cells.count()); i++) {
-    const date = await cells.nth(i).getAttribute("data-calendar-date")
-    if (date && date > today) return date
-  }
-  throw new Error("the calendar shows no fully bookable weekday after today")
+/** The first fully bookable weekday after today, this month or next. */
+function pickDate(frame: Frame): Promise<string> {
+  return pickableDate(frame, { scope: `section[aria-labelledby="step-date"]` })
 }
 
 /** `force` skips Playwright's wait for the element to stop moving,
@@ -170,7 +163,7 @@ async function withJavaScript(browser: Browser, local: string, smtp: {
     await page.waitForFunction(`document.querySelector("iframe") !== null`)
     const frame = frameOf()
     await frame.waitForURL(/[?&]tz=/, { timeout: 15_000 })
-    const date = await pickableDate(frame)
+    const date = await pickDate(frame)
     // Hydrated: the calendar's days are buttons, not links.
     await frame.locator(
       `section[aria-labelledby="step-date"] button[data-calendar-date="${date}"]`,
@@ -303,7 +296,7 @@ async function withoutJavaScript(browser: Browser, local: string, smtp: {
   try {
     const page = await ctx.newPage()
     await page.goto(`${local}/embed`)
-    const date = await pickableDate(page)
+    const date = await pickDate(page)
     await page.locator(`a[data-calendar-date="${date}"]`).click({
       force: true,
     })
