@@ -36,7 +36,7 @@ or malformed required variable stops the process.
 | `CALDAV_CALENDAR_URL`  | no       | —       | Full URL of the CalDAV calendar every booking is written to, such as a "Meetings" calendar. `https://`, or `http://` on localhost only, with no username or password in it. Set all three `CALDAV_*` or none.                                            |
 | `CALDAV_USERNAME`      | no       | —       | CalDAV login. No colon.                                                                                                                                                                                                                                  |
 | `CALDAV_PASSWORD`      | no       | —       | CalDAV password; an app password is best. Never logged, mailed or shown.                                                                                                                                                                                 |
-| `BOOKING_FIELDS`       | no       | —       | Your own plain-text questions on the booking form, as a JSON list. The answers reach you only. See [below](#your-own-questions-booking_fields)                                                                                                           |
+| `BOOKING_FIELDS`       | no       | —       | Your own plain-text questions on the booking form, as a JSON list. The answers reach you only. See [below](#your-own-questions-booking_fields).                                                                                                          |
 
 `DATA_PATH` (where bookings are stored) and `MIG_VERSION` (the version shown in
 the footer) are described in [`.env.example`](../.env.example).
