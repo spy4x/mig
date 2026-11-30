@@ -101,7 +101,7 @@ src/
 ├── scripts/screenshots.ts   — writes the README pictures (see "Screenshots")
 ├── media/demo/              — the demo video, its captions and music; recipe/ remakes it (see "Demo video")
 ├── scripts/embed-check.ts   — /embed in a real browser, with and without JS
-├── scripts/local-app.ts     — SMTP sink + server helpers for both scripts
+├── scripts/local-app.ts     — SMTP sink + server helpers for the screenshot, embed-check and demo-video scripts and lib/email.test.ts
 └── data/.gitkeep            — runtime mount point
 ```
 
