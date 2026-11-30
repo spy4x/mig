@@ -23,10 +23,8 @@ Git Flow, review and cleanup; this file adds what is specific to this repo.
   root-run image stays owned by root — see CHANGELOG's upgrade note. A host bind
   mount needs to be writable by uid 1993 itself — see README's Docker quick
   start.
-- **CI:** Woodpecker `check` step — `deno install --frozen`, `deno task check`
-  (fmt --check + lint + type check), `deno task test`, `deno task build` — on
-  every push, pull request, tag and manual run; on a release tag, `build` builds
-  the Docker image without secrets and `push` publishes it.
+- **CI:** Woodpecker, `.woodpecker.yml`; every step and when it runs is listed
+  under "CI" below.
 - **Storage:** JSON file (`./data/bookings.json`) + in-process async mutex
 - **Email:** SMTP via `@spy4x/email` (`nodemailer` underneath, pinned by that
   package)
@@ -103,7 +101,7 @@ src/
 ├── scripts/screenshots.ts   — writes the README pictures (see "Screenshots")
 ├── media/demo/              — the demo video, its captions and music; recipe/ remakes it (see "Demo video")
 ├── scripts/embed-check.ts   — /embed in a real browser, with and without JS
-├── scripts/local-app.ts     — SMTP sink + server helpers for both scripts
+├── scripts/local-app.ts     — SMTP sink + server helpers for the screenshot, embed-check and demo-video scripts and lib/email.test.ts
 └── data/.gitkeep            — runtime mount point
 ```
 
@@ -227,9 +225,10 @@ and its own in-process SMTP sink, so the booking it makes succeeds and no mail
 leaves the machine. Chromium maps `meet.example.com` to that server and every
 other host name to nothing. Browser time zone and locale are fixed
 (`Europe/Berlin`, `en-US`), never the machine's own; the picked date is the
-first full weekday after today, so the dates in the pictures move with the day
-the command runs. PNGs over 400 KB are quantised with ImageMagick when it is
-installed.
+first full weekday after today (in the next month when the shown one has none
+left; `scripts/pickable-date.ts`, shared with the embed check), so the dates in
+the pictures move with the day the command runs. PNGs over 400 KB are quantised
+with ImageMagick when it is installed.
 
 Playwright is pinned inside the script (`npm:playwright@1.63.0`), not in
 `deno.json`'s imports: it is a dev-only tool outside the dependency budget. The
@@ -266,8 +265,9 @@ deno task build && deno task embed:check
 picking a day and a time needs no page load, that each step posts a new
 `mig:height`, and that a booking completes both with and without JavaScript. It
 uses the same Playwright pin, Chromium install and SMTP sink as the screenshots
-script. CI has no Chromium, so run it by hand after changing `/embed`,
-`BookingFlow` or the height script.
+script. CI runs it as the `embed-check` step on every pull request and push to
+`main`; run it by hand before pushing a change to `/embed`, `BookingFlow` or the
+height script.
 
 ## CI
 
@@ -288,6 +288,25 @@ repeating their commands, so the pipeline can't drift from `deno task check`:
 
 `check` runs on push, pull request, tag and `manual` events, so it can also be
 started by hand from the Woodpecker UI.
+
+Every step, in `.woodpecker.yml`'s order (push means a push to `main`; tag means
+a `v<digit>` tag):
+
+| Step                 | Runs on               | Waits for                | Does                                                                    |
+| -------------------- | --------------------- | ------------------------ | ----------------------------------------------------------------------- |
+| `release-guard`      | tag                   | nothing                  | fails unless the tagged commit is on `main`                             |
+| `check`              | push, PR, tag, manual | nothing                  | the commands listed above                                               |
+| `image-build`        | PR                    | nothing                  | builds the Dockerfile with kaniko, `--no-push`, no secrets              |
+| `embed-check`        | push, PR              | `check`                  | `deno task embed:check` on `check`'s `_fresh/`, in the Playwright image |
+| `build`              | tag                   | `release-guard`, `check` | builds the release image into `image.tar`, no secrets                   |
+| `push`               | tag                   | `build`                  | publishes `image.tar` to Docker Hub with crane                          |
+| `dockerhub-overview` | tag                   | `push`                   | copies `docs/dockerhub.md` into the Docker Hub overview, fail-open      |
+
+`embed-check` runs on `mcr.microsoft.com/playwright:v1.63.0-noble`, which
+carries the Chromium of the Playwright version `scripts/embed-check.ts` pins. It
+installs only Deno, the same release as the `check` image, from GitHub with its
+checksum checked. Bump the image tag together with the script's pin, and the
+Deno download and its checksum together with the `check` image.
 
 `deno install` always runs with `--frozen`: without it, a `deno.lock` that no
 longer matches `deno.json` is silently rewritten instead of failing the build.

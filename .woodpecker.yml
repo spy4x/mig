@@ -56,6 +56,27 @@ steps:
     when:
       event: pull_request
 
+  # Frames the built /embed in Chromium (scripts/embed-check.ts), with and
+  # without JavaScript, on the _fresh/ and node_modules/ that check left in the
+  # workspace. The image carries Playwright 1.63.0's Chromium, the version the
+  # script pins, so only Deno is installed: the release the check image runs,
+  # verified by its checksum, unpacked with the image's python3 (it has no
+  # unzip, and apt would cost a download). No secrets, no volumes.
+  embed-check:
+    image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+    depends_on: [check]
+    commands:
+      - |
+          set -e
+          curl -fsSL -o /tmp/deno.zip https://github.com/denoland/deno/releases/download/v2.9.5/deno-x86_64-unknown-linux-gnu.zip
+          echo "8b010a3b1a4a0188a67cdb8a7a27348b2a501af78aec7fc74f2ace167368d530  /tmp/deno.zip" | sha256sum -c -
+          python3 -m zipfile -e /tmp/deno.zip /usr/local/bin
+          chmod +x /usr/local/bin/deno
+      - deno --version
+      - deno task embed:check
+    when:
+      event: [push, pull_request]
+
   # The release publishes antonshubin/mig to Docker Hub when a v<digit>* tag is
   # pushed, in two steps. The repository is untrusted in Woodpecker: no step
   # mounts a volume or runs privileged. The only agent runs on a private server,

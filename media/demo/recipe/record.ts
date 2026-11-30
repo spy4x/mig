@@ -20,6 +20,11 @@
 
 import { freePort, waitForHealth } from "../../../scripts/local-app.ts"
 import {
+  berlinToday,
+  firstDateAfter,
+  nextMonthOf,
+} from "../../../scripts/pickable-date.ts"
+import {
   BAND,
   type Box,
   type Browser,
@@ -381,28 +386,38 @@ const slots = (page: Page) =>
 const slotAt = (page: Page) =>
   slots(page).filter({ hasText: new RegExp(`^\\s*${SLOT}\\s*$`) }).first()
 
-/** The first day in the picker whose 15:30 slot is still free. */
+/**
+ * The first day after today in the picker whose 15:30 slot is still free.
+ * Near a month end the shown month has none left, so the search moves on
+ * to the next month (mig#155), the way scripts/pickable-date.ts does.
+ */
 async function pickDate(browser: Browser): Promise<string> {
   const ctx = await contextFor(browser)
   try {
     const page = await ctx.newPage()
-    await page.goto(`${MEET}/`, { waitUntil: "networkidle" })
-    const days = page.locator(`[data-calendar-date]:not([disabled])`)
-    const dates: string[] = []
-    for (let i = 0; i < await days.count(); i++) {
-      const d = await days.nth(i).getAttribute("data-calendar-date")
-      if (d) dates.push(d)
-    }
-    for (const date of dates) {
-      await page.goto(`${MEET}/?date=${date}`, { waitUntil: "networkidle" })
-      if (
-        await slots(page).filter({ hasText: new RegExp(`^\\s*${SLOT}\\s*$`) })
-          .count()
-      ) {
-        return date
-      }
-    }
-    throw new Error(`no day in the picker has a free ${SLOT} slot`)
+    const today = berlinToday()
+    let month = today.slice(0, 7)
+    return await firstDateAfter(
+      today,
+      async () => {
+        await page.goto(`${MEET}/?month=${month}`, { waitUntil: "networkidle" })
+        const days = page.locator(`[data-calendar-date]:not([disabled])`)
+        const dates: string[] = []
+        for (let i = 0; i < await days.count(); i++) {
+          const d = await days.nth(i).getAttribute("data-calendar-date")
+          if (d && d > today) dates.push(d)
+        }
+        for (const date of dates) {
+          await page.goto(`${MEET}/?date=${date}`, { waitUntil: "networkidle" })
+          if (await slotAt(page).count()) return [date]
+        }
+        return []
+      },
+      () => {
+        month = nextMonthOf(`${month}-01`)
+        return Promise.resolve()
+      },
+    )
   } finally {
     await ctx.close()
   }
