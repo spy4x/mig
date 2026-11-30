@@ -571,8 +571,11 @@ Deno.test("standalone / marks a day whose every slot is booked as full", async (
     cancelTokenHash: "unused",
     status: "active",
   }
-  const free = await renderIndex("http://localhost/", cfg)
-  const full = await renderIndex("http://localhost/", cfg, [booking])
+  // Near a month end the date falls in the next month, which "/" alone
+  // does not show (mig#155), so the page opens the date's own month.
+  const url = `http://localhost/?month=${date.slice(0, 7)}`
+  const free = await renderIndex(url, cfg)
+  const full = await renderIndex(url, cfg, [booking])
 
   assert(
     free.includes(`date=${date}`),
