@@ -131,6 +131,10 @@ export function notifyBookingSucceeded(
       `Guest:  ${booking.guestName} <${booking.guestEmail}>`,
       `When:   ${ownerWhenLabel(booking)}`,
       `Notes:  ${booking.notes?.trim() || "(none)"}`,
+      // mig#132: the answers to the host's questions.
+      ...(booking.answers ?? []).map(({ label, answer }) =>
+        `${label} — ${answer}`
+      ),
       `Booked: ${
         formatClockShortAt(new Date(booking.createdAt), config.hostTz)
       }`,

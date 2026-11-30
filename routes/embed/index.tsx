@@ -113,7 +113,10 @@ export const handler = define.handlers({
     const slot = parseSlotParam(url.searchParams.get("slot"))
     const monthParam = parseMonthParam(url.searchParams.get("month"))
     const error = url.searchParams.get("err")
-    const errorField = parseFormField(url.searchParams.get("field"))
+    const errorField = parseFormField(
+      url.searchParams.get("field"),
+      cfg.bookingFields?.length,
+    )
 
     // Visitor timezone (mig#15) — the slot list has to render in the
     // visitor's zone from the first paint, not just at submit, and
@@ -321,6 +324,13 @@ export default define.page<typeof handler>(function Embed({ data, state }) {
           tz={tz}
           basePath="/embed"
           theme={theme}
+          {
+            // Only when set, so the island's serialized props stay as
+            // they were without BOOKING_FIELDS (mig#132).
+            ...(cfg.bookingFields?.length
+              ? { bookingFields: cfg.bookingFields }
+              : {})
+          }
         />
       </main>
     </div>

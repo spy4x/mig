@@ -1,5 +1,5 @@
 import { assertEquals } from "@std/assert"
-import { BookingSchema } from "./validators.ts"
+import { BookingSchema, parseAnswers } from "./validators.ts"
 import { TIME_ZONE_UNREADABLE } from "./field-messages.ts"
 import { validateBooking } from "../islands/BookingSubmit.tsx"
 
@@ -403,6 +403,59 @@ Deno.test("booking validator: guestTz is trimmed in the returned data", () => {
   if (result.success) {
     assertEquals(result.data.guestTz, "America/New_York")
   }
+})
+
+// ─── The host's own questions (BOOKING_FIELDS, mig#132) ──────────────
+
+const QUESTIONS = [
+  { label: "Where did you find me?", required: true, maxLength: 20 },
+  { label: "Company", required: false, maxLength: 200 },
+]
+
+function answersFrom(values: Record<string, string>) {
+  return parseAnswers(QUESTIONS, (name) => values[name])
+}
+
+Deno.test("parseAnswers refuses a required question left empty, naming its field", () => {
+  const blanks: Record<string, string>[] = [{}, { "answer-1": "   " }]
+  for (const blank of blanks) {
+    assertEquals(answersFrom(blank), {
+      success: false,
+      error: { issues: [{ path: ["answer-1"], message: "Enter an answer." }] },
+    })
+  }
+})
+
+Deno.test("parseAnswers refuses an answer over its question's maxLength", () => {
+  assertEquals(answersFrom({ "answer-1": "x".repeat(21) }), {
+    success: false,
+    error: {
+      issues: [{
+        path: ["answer-1"],
+        message: "Enter an answer of 20 characters or fewer.",
+      }],
+    },
+  })
+  assertEquals(
+    answersFrom({ "answer-1": "x".repeat(20) }).success,
+    true,
+    "exactly maxLength is fine",
+  )
+})
+
+Deno.test("parseAnswers keeps answers with their labels and leaves empty optional ones out", () => {
+  assertEquals(answersFrom({ "answer-1": " Search ", "answer-2": "" }), {
+    success: true,
+    answers: [{ label: "Where did you find me?", answer: "Search" }],
+  })
+})
+
+Deno.test("parseAnswers turns a line break into a space and refuses other control characters", () => {
+  assertEquals(answersFrom({ "answer-1": "AI\r\nBcc: x" }), {
+    success: true,
+    answers: [{ label: "Where did you find me?", answer: "AI Bcc: x" }],
+  })
+  assertEquals(answersFrom({ "answer-1": "AI\u0000" }).success, false)
 })
 
 Deno.test("booking validator rejects control characters", () => {

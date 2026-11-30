@@ -891,3 +891,52 @@ Deno.test("config: a CALDAV_USERNAME with a colon stops startup", async () => {
   assertEquals(code, 1)
   assertStringIncludes(stderr, "  CALDAV_USERNAME: must not contain a colon")
 })
+
+// ─── BOOKING_FIELDS (mig#132) ────────────────────────────────────────
+
+Deno.test("config: BOOKING_FIELDS unset or blank asks no questions", async () => {
+  for (const env of [VALID_ENV, { ...VALID_ENV, BOOKING_FIELDS: "  " }]) {
+    assertEquals(await runConfigField(env, "bookingFields"), [])
+  }
+})
+
+Deno.test("config: BOOKING_FIELDS fills in required and maxLength and trims the label", async () => {
+  const value = await runConfigField({
+    ...VALID_ENV,
+    BOOKING_FIELDS:
+      '[{"label":" Where did you find me? "},{"label":"Company","required":true,"maxLength":80}]',
+  }, "bookingFields")
+  assertEquals(value, [
+    { label: "Where did you find me?", required: false, maxLength: 200 },
+    { label: "Company", required: true, maxLength: 80 },
+  ])
+})
+
+Deno.test("config: an invalid BOOKING_FIELDS stops startup with a fixed message, not its value", async () => {
+  const eleven = JSON.stringify(
+    Array.from({ length: 11 }, (_, i) => ({ label: `Q${i}` })),
+  )
+  const cases = [
+    "not json MARKER",
+    '{"label":"MARKER"}',
+    '[{"label":"MARKER","requird":true}]',
+    '[{"label":"MARKER","maxLength":501}]',
+    '[{"label":"MARKER","maxLength":0}]',
+    '[{"label":"MARKER","required":"yes"}]',
+    '[{"label":"  "}]',
+    '[{"label":"MARKER\\nBcc: x"}]',
+    `[{"label":"${"M".repeat(101)}"}]`,
+    eleven,
+  ]
+  for (const BOOKING_FIELDS of cases) {
+    const { code, stderr } = await runConfig({ ...VALID_ENV, BOOKING_FIELDS })
+    assertEquals(code, 1, BOOKING_FIELDS)
+    assertStringIncludes(
+      stderr,
+      "  BOOKING_FIELDS: must be a JSON list of at most 10",
+      BOOKING_FIELDS,
+    )
+    assertEquals(stderr.includes("MARKER"), false, stderr)
+    assertEquals(stderr.includes("MMMM"), false, stderr)
+  }
+})
