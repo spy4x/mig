@@ -46,13 +46,17 @@ interface Frame {
   locator(selector: string): Locator
   evaluate(fn: string): Promise<unknown>
   waitForURL(url: RegExp, opts?: { timeout?: number }): Promise<void>
+  waitForFunction(
+    fn: string,
+    arg?: unknown,
+    opts?: { timeout?: number },
+  ): Promise<unknown>
 }
 
 interface Page extends Frame {
   goto(url: string, opts?: { waitUntil?: string }): Promise<unknown>
   setContent(html: string): Promise<void>
   frames(): Frame[]
-  waitForFunction(fn: string): Promise<unknown>
 }
 
 interface BrowserContext {
@@ -82,9 +86,21 @@ const SLOT =
   `section[aria-labelledby="step-time"] :is(button, a):not([aria-disabled="true"])`
 const FORM = `form[aria-label="Booking details"]`
 
-/** The id of the element that has focus inside the frame. */
-function focusedId(frame: Frame): Promise<unknown> {
-  return frame.evaluate(`document.activeElement?.id ?? ""`)
+/**
+ * Whether the element with `id` gets focus within 5 seconds. The page moves focus after it
+ * renders the step, so reading `document.activeElement` at once races it on a busy machine.
+ */
+async function focuses(frame: Frame, id: string): Promise<boolean> {
+  try {
+    await frame.waitForFunction(
+      `document.activeElement?.id === ${JSON.stringify(id)}`,
+      undefined,
+      { timeout: 5_000 },
+    )
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** The first fully bookable weekday after today, this month or next. */
@@ -197,7 +213,7 @@ async function withJavaScript(browser: Browser, local: string, smtp: {
       `the frame reports a new height after the day step (${h0} → ${h1})`,
     )
     check(
-      await focusedId(frame) === "step-time",
+      await focuses(frame, "step-time"),
       "choosing a day moves focus to the Choose a time heading",
     )
 
@@ -223,7 +239,7 @@ async function withJavaScript(browser: Browser, local: string, smtp: {
       `the frame reports a new height after the time step (${h1} → ${h2})`,
     )
     check(
-      await focusedId(frame) === "step-details",
+      await focuses(frame, "step-details"),
       "choosing a time moves focus to the Your details heading",
     )
     check(
@@ -250,7 +266,7 @@ async function withJavaScript(browser: Browser, local: string, smtp: {
       `going back to the calendar shrinks the frame without a page load (${h2} → ${h3})`,
     )
     check(
-      await focusedId(frame) === "step-date",
+      await focuses(frame, "step-date"),
       "Change on the day moves focus to the Choose a date heading",
     )
 
@@ -262,7 +278,7 @@ async function withJavaScript(browser: Browser, local: string, smtp: {
     await frame.locator(`button[aria-label="Change time"]`).click()
     await frame.locator(SLOT).first().waitFor()
     check(
-      await focusedId(frame) === "step-time",
+      await focuses(frame, "step-time"),
       "Change on the time moves focus to the Choose a time heading",
     )
     await frame.locator(
