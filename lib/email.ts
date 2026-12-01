@@ -2,7 +2,11 @@
 // Sends multipart/alternative (text + HTML) emails, optionally with an
 // ICS attachment. Every send returns a Result instead of throwing.
 
-import { createSmtpSender, type SmtpTransport } from "@spy4x/email/smtp"
+import {
+  createSmtpSender,
+  type SmtpTransport,
+  type SmtpTransportFactory,
+} from "@spy4x/email/smtp"
 import {
   DARK_HTML_SHELL_THEME,
   escapeHtml as esc,
@@ -46,14 +50,23 @@ export interface RecipientEmails {
  *  reason on failure. */
 export type SendOutcome = Result<void, string>
 
-let transportForTesting: SmtpTransport | null = null
+/** How long a send waits to connect, for the relay's greeting, and on a
+ *  silent socket, before it fails. nodemailer's own defaults are two
+ *  minutes to connect and ten on a silent socket, all of which a guest
+ *  would spend on the booking's spinner (mig#126). */
+export const SMTP_TIMEOUT_MS = 30_000
+
+let transportForTesting: SmtpTransport | SmtpTransportFactory | null = null
 
 /** Test-only seam: replace the transport `sendEmail` uses instead of
  *  building one from `config.smtp` (which would otherwise open a real
  *  socket to `config.smtp.host`). Pass an object whose `sendMail`
- *  resolves or rejects, or `null` to go back to the real transport on
- *  the next send. Never call this outside a test. */
-export function setTransportForTesting(t: SmtpTransport | null): void {
+ *  resolves or rejects, or a factory that also receives the transport
+ *  settings nodemailer would get, or `null` to go back to the real
+ *  transport on the next send. Never call this outside a test. */
+export function setTransportForTesting(
+  t: SmtpTransport | SmtpTransportFactory | null,
+): void {
   transportForTesting = t
 }
 
@@ -75,8 +88,15 @@ export async function sendEmail(
         // details in plain text. SMTP_ALLOW_PLAINTEXT=true opts out, for
         // a relay without TLS on the same host or a private network.
         requireTls: config.smtp.allowPlaintext !== true,
+        connectionTimeoutMs: SMTP_TIMEOUT_MS,
+        greetingTimeoutMs: SMTP_TIMEOUT_MS,
+        socketTimeoutMs: SMTP_TIMEOUT_MS,
       },
-      testTransport === null ? undefined : () => testTransport,
+      testTransport === null
+        ? undefined
+        : typeof testTransport === "function"
+        ? testTransport
+        : () => testTransport,
     )
     const sent = await sender.send({
       to: opts.to,
