@@ -13,6 +13,7 @@ import { gridDay, TimeSlots } from "../components/TimeSlots.tsx"
 import { DateCard } from "../components/DateCard.tsx"
 import { TimeCard } from "../components/TimeCard.tsx"
 import { BookingForm, type FormField } from "../components/BookingForm.tsx"
+import { forgetDetails } from "../lib/booking-draft.ts"
 import { pickerHref, pickerLinks } from "../lib/picker-links.ts"
 import type { BookingField } from "../lib/booking-fields.ts"
 import { isoDateInTz, zonedDateTime } from "@spy4x/time/tz"
@@ -80,7 +81,12 @@ interface SlotCell {
 
 interface BookingFlowProps {
   dates: DateCell[]
+  /** Only the bookable times: the routes and /api/slots leave booked
+   *  ones out (mig#126). */
   slots: SlotCell[]
+  /** The selected date has times, but all are booked or past, so the
+   *  empty day reads "No times left", not "not taking meetings". */
+  dayFull?: boolean
   selectedDate: string | null
   selectedSlot: string | null
   monthAnchor: string
@@ -178,6 +184,7 @@ export default function BookingFlow(props: BookingFlowProps) {
   const slot = useSignal<string | null>(props.selectedSlot)
   const month = useSignal<string>(props.monthAnchor)
   const slots = useSignal<SlotCell[]>(props.slots)
+  const dayFull = useSignal(props.dayFull ?? false)
   const loading = useSignal(false)
   const fetchError = useSignal<string | null>(null)
   // Visitor timezone — read once on mount. Used to re-format the
@@ -198,6 +205,9 @@ export default function BookingFlow(props: BookingFlowProps) {
 
   useEffect(() => {
     mounted.value = true
+    // Only a page the server sent back with an error fills the form
+    // with the details this tab sent last (mig#126).
+    if (!props.error) forgetDetails()
     try {
       guestTz.value = Intl.DateTimeFormat().resolvedOptions().timeZone
     } catch {
@@ -258,9 +268,10 @@ export default function BookingFlow(props: BookingFlowProps) {
         fetchError.value = "Could not load times. Please try again."
         return
       }
-      const body = await r.json() as { slots?: SlotCell[] }
+      const body = await r.json() as { slots?: SlotCell[]; full?: boolean }
       if (myToken !== slotsReqToken) return // superseded between ok + json
       slots.value = Array.isArray(body.slots) ? body.slots : []
+      dayFull.value = body.full === true
     } catch {
       if (myToken !== slotsReqToken) return
       fetchError.value = "Network error. Please try again."
@@ -605,12 +616,16 @@ export default function BookingFlow(props: BookingFlowProps) {
                   theme={links.theme}
                 />
               )
+              // A failed fetch shows only its notice: no times loaded
+              // says nothing about the host's day (mig#126).
+              : fetchError.value
+              ? null
               : (
                 <Card>
                   <EmptyState
                     inset
                     title={emptyDayTitle(
-                      slots.value.length > 0,
+                      dayFull.value,
                       props.hostName,
                       dateLabel ?? date.value!,
                     )}
@@ -667,6 +682,7 @@ export default function BookingFlow(props: BookingFlowProps) {
               guestTz={links.tz}
               theme={links.theme}
               bookingFields={props.bookingFields}
+              restoreDetails={!!props.error}
             />
           </div>
         </section>
