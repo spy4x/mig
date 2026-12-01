@@ -14,6 +14,7 @@ import { DateCard } from "../components/DateCard.tsx"
 import { TimeCard } from "../components/TimeCard.tsx"
 import { BookingForm, type FormField } from "../components/BookingForm.tsx"
 import { pickerHref, pickerLinks } from "../lib/picker-links.ts"
+import type { BookingField } from "../lib/booking-fields.ts"
 import { isoDateInTz, zonedDateTime } from "@spy4x/time/tz"
 import {
   formatClockAt,
@@ -112,6 +113,8 @@ interface BookingFlowProps {
   /** /embed's forced theme (mig#44), `null` for "auto". Carried on
    *  every link, pushed address and the form's hidden `theme` field. */
   theme?: string | null
+  /** The host's own questions on the form (BOOKING_FIELDS, mig#132). */
+  bookingFields?: readonly BookingField[]
 }
 
 // ─── Client-side time helpers ────────────────────────────────────────
@@ -663,6 +666,7 @@ export default function BookingFlow(props: BookingFlowProps) {
               basePath={links.basePath}
               guestTz={links.tz}
               theme={links.theme}
+              bookingFields={props.bookingFields}
             />
           </div>
         </section>

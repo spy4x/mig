@@ -21,7 +21,11 @@ import {
   hasTextControlCharacters,
 } from "@spy4x/platform/validation/predicates"
 import { isCalendarDateTime } from "./clock.ts"
+import { answerFieldName, type BookingField } from "./booking-fields.ts"
+import type { BookingAnswer } from "./types.ts"
 import {
+  ANSWER_MISSING,
+  answerTooLong,
   EMAIL_INVALID,
   EMAIL_MISSING,
   NAME_MISSING,
@@ -48,7 +52,10 @@ export type SafeParseResult =
   | { success: true; data: BookingData }
   | { success: false; error: { issues: Issue[] } }
 
-function fail(field: string, message: string): SafeParseResult {
+function fail(
+  field: string,
+  message: string,
+): { success: false; error: { issues: Issue[] } } {
   return { success: false, error: { issues: [{ path: [field], message }] } }
 }
 
@@ -132,6 +139,53 @@ const GuestTzRule = type("string").pipe((s: string, ctx) => {
   }
   return canonicalTimeZone(trimmed)
 })
+
+// mig#132: an answer to one of the host's questions. It reaches the
+// owner's mail, invite and ntfy push, so a line break (which a browser's
+// one-line input never sends) becomes a space and any other control
+// character is refused. Checked by length after trimming, the way the
+// form's `maxlength` counts what the guest typed.
+function answerRule(field: BookingField) {
+  return type("string").pipe((s: string, ctx) => {
+    const answer = s.replace(/[\r\n\t]+/g, " ").trim()
+    if (field.required && answer === "") {
+      return ctx.reject({ message: ANSWER_MISSING })
+    }
+    if (answer.length > field.maxLength) {
+      return ctx.reject({ message: answerTooLong(field.maxLength) })
+    }
+    if (hasHeaderControlCharacters(answer)) {
+      return ctx.reject({ message: "Answer contains unsupported characters." })
+    }
+    return answer
+  })
+}
+
+export type AnswersResult =
+  | { success: true; answers: BookingAnswer[] }
+  | { success: false; error: { issues: Issue[] } }
+
+/** The guest's answers to `fields`, read from `raw` by each field's form
+ *  name (`answer-1`, …), empty ones left out; or the first one refused,
+ *  named by its form field. A missing field counts as empty. */
+export function parseAnswers(
+  fields: readonly BookingField[],
+  raw: (name: string) => unknown,
+): AnswersResult {
+  const answers: BookingAnswer[] = []
+  for (const [index, field] of fields.entries()) {
+    const name = answerFieldName(index)
+    const value = raw(name) ?? ""
+    const input = expectString(value)
+    if (!input.ok) return fail(name, input.message)
+    const answer = runRule(answerRule(field), input.value)
+    if (!answer.ok) return fail(name, answer.message)
+    if (answer.value !== "") {
+      answers.push({ label: field.label, answer: answer.value })
+    }
+  }
+  return { success: true, answers }
+}
 
 function runRule(
   rule: (input: string) => unknown,

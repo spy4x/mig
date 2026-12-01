@@ -138,6 +138,15 @@ export function bookingInvite(
   if (forOwner && booking.notes && booking.notes.trim()) {
     descLines.push("", booking.notes.trim())
   }
+  // mig#132: the answers to the host's questions, the owner's invite
+  // only. The owner's CalDAV event (lib/calendar.ts) is built from it
+  // and carries no ATTENDEE, so the guest never receives them.
+  if (forOwner && booking.answers?.length) {
+    descLines.push(
+      "",
+      ...booking.answers.map(({ label, answer }) => `${label} — ${answer}`),
+    )
+  }
   descLines.push(
     "",
     "Booked via mig",

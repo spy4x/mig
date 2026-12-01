@@ -415,6 +415,45 @@ Deno.test("mig#108: the owner's booking mail still shows the name and the notes,
   assertStringIncludes(ics, "Typednotes https://spam.example/offer")
 })
 
+// ─── mig#132: answers to the host's questions reach the owner only ───
+
+const ANSWER = "Typedanswer <b>ChatGPT</b>"
+
+function answeredBooking(): Booking {
+  return {
+    ...typedBooking(),
+    answers: [{ label: "Where did you find me?", answer: ANSWER }],
+  }
+}
+
+Deno.test("mig#132: the guest's booking mail and invite hold no answer", () => {
+  const { guest } = buildBookingEmails(
+    makeConfig(),
+    answeredBooking(),
+    "https://mig.example.com/cancel",
+  )
+  const all = everyPart(guest)
+  assertEquals(all.includes("Typedanswer"), false, all)
+  assertEquals(all.includes("Where did you find me?"), false, all)
+})
+
+Deno.test("mig#132: the owner's booking mail and invite show each answer under its question, escaped in HTML", () => {
+  const { owner } = buildBookingEmails(
+    makeConfig(),
+    answeredBooking(),
+    "https://mig.example.com/cancel",
+  )
+  assertStringIncludes(owner.text, `Where did you find me? — ${ANSWER}`)
+  assertStringIncludes(owner.html!, ">Where did you find me?</td>")
+  assertStringIncludes(
+    owner.html!,
+    "Typedanswer &lt;b&gt;ChatGPT&lt;/b&gt;",
+  )
+  assertEquals(owner.html!.includes("<b>ChatGPT</b>"), false, "unescaped")
+  const ics = unfoldIcs(owner.attachments![0].content)
+  assertStringIncludes(ics, `Where did you find me? — ${ANSWER}`)
+})
+
 Deno.test("mig#108: the guest's cancellation mail holds neither the name nor the reason", () => {
   const { guest } = buildCancellationEmails(
     makeConfig(),
