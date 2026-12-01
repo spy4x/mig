@@ -15,7 +15,11 @@
     "embed:check": "deno run -A --node-modules-dir=none --no-lock scripts/embed-check.ts",
     "demo-video": "deno task build && deno run -A --node-modules-dir=none --no-lock media/demo/recipe/record.ts",
     "demo-video:encode": "deno run -A --node-modules-dir=none --no-lock media/demo/recipe/encode.ts",
-    "lighthouse": "deno run -A scripts/lighthouse/run.ts"
+    "lighthouse": "deno run -A scripts/lighthouse/run.ts",
+    "hooks:install": {
+      "command": "git config core.hooksPath .githooks",
+      "description": "Turns on .githooks/pre-push, which refuses a push while check is red, in every worktree"
+    }
   },
   "lint": {
     "rules": {

@@ -1,0 +1,54 @@
+#!/bin/sh
+# Refuses a push while `deno task check` is red, so CI never fails on what that check reports.
+# Runs `deno install --frozen` first, as CI does. It checks the working tree, not the pushed commit.
+# Install: `deno task hooks:install`.
+# Git passes one line per ref: <local ref> <local sha> <remote ref> <remote sha>.
+
+# One empty file per tree that passed the check, shared by every linked worktree.
+passed_dir=$(git rev-parse --path-format=absolute --git-common-dir)/pre-push-passed
+
+# Prints HEAD's tree when the working tree is exactly that commit, untracked files included.
+clean_tree() {
+  changes=$(git status --porcelain --untracked-files=normal) && [ -z "$changes" ] &&
+    git rev-parse --verify -q 'HEAD^{tree}'
+}
+
+needed=
+while read -r _ local_sha _ _; do
+  # A deletion's local sha is all zeros.
+  case $local_sha in *[!0]*) ;; *) continue ;; esac
+  # A tree that passed the check gives the same result again.
+  tree=$(git rev-parse --verify -q "$local_sha^{tree}")
+  [ -n "$tree" ] && [ -e "$passed_dir/$tree" ] && continue
+  needed=1
+done
+[ -z "$needed" ] && exit 0
+
+# Git exports GIT_DIR and friends to a hook. Left set, any git command the check runs in another
+# repository acts on this one instead.
+unset $(git rev-parse --local-env-vars)
+
+# CI installs with a frozen lockfile before its check, so a stale deno.lock fails there first.
+if ! deno install --frozen; then
+  echo "Push refused: deno install --frozen failed, usually because deno.lock is out of date." \
+    "Run the task that needs the new dependency once with network access," \
+    "then commit deno.lock." >&2
+  exit 1
+fi
+
+tree_before=$(clean_tree)
+deno task check
+status=$?
+if [ $status -ne 0 ]; then
+  echo "Push refused: check is red. Run \`deno task check\` to see why." >&2
+  exit $status
+fi
+
+# Records only the tree the check really saw: an edit made while it ran leaves no marker.
+if [ -n "$tree_before" ] && [ "$tree_before" = "$(clean_tree)" ]; then
+  {
+    mkdir -p "$passed_dir" && touch "$passed_dir/$tree_before" &&
+      find "$passed_dir" -type f -mtime +13 -delete
+  } 2>/dev/null || true
+fi
+exit 0
