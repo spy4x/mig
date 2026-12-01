@@ -2,7 +2,12 @@
 // still opens and cancels: /confirmed, /cancel and POST /api/cancel,
 // including the cancellation emails.
 
-import { assert, assertEquals } from "@std/assert"
+import {
+  assert,
+  assertEquals,
+  assertRejects,
+  assertStringIncludes,
+} from "@std/assert"
 import { renderToString } from "preact-render-to-string"
 import type { Context, PageProps } from "fresh"
 import type { State } from "../../lib/utils.ts"
@@ -661,6 +666,57 @@ Deno.test("mig#139: a failed calendar delete still cancels the booking and mails
     )
     assertEquals(state.bookings.get(id)?.status, "cancelled")
     assertEquals(mails.length, 2)
+  } finally {
+    console.error = originalError
+    setTransportForTesting({ sendMail: () => Promise.resolve({}) })
+  }
+})
+
+// mig#143: a cancel whose disk write failed told the guest "Already
+// cancelled" while the file still held the booking, and memory and disk
+// disagreed until a restart.
+Deno.test("mig#143: a cancel whose write fails keeps the booking active and shows an error", async () => {
+  await using file = await tempDataFile()
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    const { state, id, guestLink, mails } = await bookThroughRoute(file.path)
+    mails.length = 0
+    // `persist` is private only at compile time: the instance's own copy
+    // shadows the prototype's, and fails the next write once.
+    const store = state.bookings as unknown as {
+      persist: () => Promise<void>
+    }
+    const realPersist = store.persist.bind(state.bookings)
+    let failed = false
+    store.persist = () => {
+      if (failed) return realPersist()
+      failed = true
+      return Promise.reject(new Error("PermissionDenied"))
+    }
+
+    const error = await assertRejects(() => cancelWith(state, guestLink))
+    assertStringIncludes(String(error), "still active")
+
+    assertEquals(state.bookings.get(id)?.status, "active", "in memory")
+    const onDisk = JSON.parse(await Deno.readTextFile(file.path)) as Booking[]
+    assertEquals(onDisk.find((b) => b.id === id)?.status, "active", "on disk")
+    assertEquals(mails.length, 0, "no cancellation mail")
+    const page = await cancelPage.GET!(
+      {
+        req: new Request(`http://localhost/cancel${guestLink.search}`),
+        state,
+      } as unknown as Context<State>,
+    )
+    assertEquals(
+      (page as unknown as { data: { state: string } }).data.state,
+      "ok",
+    )
+
+    // The guest can try again, and that cancel goes through.
+    const retry = await cancelWith(state, guestLink)
+    assertEquals(retry.status, 303)
+    assertEquals(state.bookings.get(id)?.status, "cancelled")
   } finally {
     console.error = originalError
     setTransportForTesting({ sendMail: () => Promise.resolve({}) })
