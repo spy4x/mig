@@ -119,9 +119,16 @@ export default define.page(function Index(ctx) {
   // below takes the FIRST of these — the first slot actually shown —
   // not an arbitrary anchor like noon of the host day, which can
   // label the header with an offset no visible slot has.
-  const daySlots = date
+  //
+  // Only bookable times, as BookingFlow and /api/slots keep (mig#126):
+  // the island's props are in the page, so a booked time left here
+  // would show the host's busy times, and a header taken from a booked
+  // first time could carry another offset than the first time shown.
+  const offered = date
     ? offeredSlots(cfg, date, ctx.state.bookings.forDate(date), now)
     : []
+  const daySlots = offered.filter((s) => s.available)
+  const dayFull = offered.length > 0 && daySlots.length === 0
 
   const header = formatGridHeader(
     daySlots.map((s) => s.instant),
@@ -196,6 +203,7 @@ export default define.page(function Index(ctx) {
             <BookingFlow
               dates={dates}
               slots={slots}
+              dayFull={dayFull}
               selectedDate={date}
               selectedSlot={slot}
               monthAnchor={monthAnchor}

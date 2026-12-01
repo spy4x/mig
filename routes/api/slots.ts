@@ -23,13 +23,22 @@ export const handler = define.handlers({
       })
     }
     // A blocked date or one past the booking horizon offers nothing
-    // (mig#113).
-    const slots = offeredSlots(
+    // (mig#113). Only bookable times go out, as on the picker, so a
+    // stranger cannot read which times the host is busy (mig#126).
+    // `full` tells a day whose times are all taken or past from a day
+    // the host does not work.
+    const offered = offeredSlots(
       cfg,
       date,
       ctx.state.bookings.forDate(date),
       new Date(),
-    ).map(({ time, available }) => ({ time, available }))
-    return Response.json({ date, slots })
+    )
+    const slots = offered.filter((s) => s.available)
+      .map(({ time }) => ({ time, available: true }))
+    return Response.json({
+      date,
+      slots,
+      full: offered.length > 0 && slots.length === 0,
+    })
   },
 })

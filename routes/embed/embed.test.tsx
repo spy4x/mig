@@ -112,6 +112,7 @@ function embedData(overrides: Partial<EmbedData>): EmbedData {
     slot: null,
     dates: DATES,
     slots: [],
+    dayFull: false,
     monthAnchor: "2027-01-01",
     error: null,
     errorField: null,
