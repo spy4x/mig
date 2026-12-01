@@ -1,8 +1,17 @@
 // Shared types across lib/, routes/, islands/.
 
 import type { TrustedProxyHeader } from "@spy4x/platform/rate-limit/client-ip"
+import type { BookingField } from "./booking-fields.ts"
 
 export type BookingStatus = "active" | "cancelled"
+
+/** The guest's answer to one of the host's questions (mig#132). The
+ *  label is stored with it, so a later change to BOOKING_FIELDS never
+ *  puts an answer under another question. */
+export interface BookingAnswer {
+  label: string
+  answer: string
+}
 
 export interface Booking {
   id: string
@@ -14,6 +23,10 @@ export interface Booking {
   guestEmail: string
   guestTz?: string // optional, captured client-side if present
   notes?: string
+  /** The answers the guest gave to the host's questions, empty ones left
+   *  out. Absent when there are none. Shown to the owner only: never in
+   *  the guest's mail, the guest's invite or a page (mig#132). */
+  answers?: BookingAnswer[]
   cancelTokenHash: string
   /** Hash of the cancel token in the owner's mail, made like
    *  `cancelTokenHash`. A booking stored before mig#113 has none, and a
@@ -79,6 +92,9 @@ export interface Config {
    *  falls back to "dev" so the footer chip always has something to
    *  display without conditional logic in the template. */
   version: string
+  /** The host's own questions on the booking form (`BOOKING_FIELDS`,
+   *  mig#132). Absent or empty: the form asks nothing extra. */
+  bookingFields?: readonly BookingField[]
 }
 
 // The shared `{ ok, value } | { ok, error }` shape and its helpers.

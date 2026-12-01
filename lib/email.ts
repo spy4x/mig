@@ -546,6 +546,9 @@ function ownerText(
   if (booking.notes?.trim()) {
     lines.push(`Notes:    ${booking.notes.trim()}`)
   }
+  for (const { label, answer } of booking.answers ?? []) {
+    lines.push(`${label} — ${answer}`)
+  }
   lines.push(
     `Booked at: ${
       formatClockShortAt(new Date(booking.createdAt), booking.hostTz)
@@ -573,6 +576,11 @@ function ownerHtml(
       esc(booking.notes.trim())
     }</td></tr>`
     : ""
+  // mig#132: the guest's answers to the host's questions, owner only.
+  const answersHtml = (booking.answers ?? []).map(({ label, answer }) =>
+    `<tr><td style="padding:4px 12px 4px 0;color:#94a3b8">${esc(label)}</td>
+          <td style="padding:4px 0">${esc(answer)}</td></tr>`
+  ).join("")
   return htmlWrap(
     config,
     `
@@ -594,7 +602,7 @@ function ownerHtml(
         ),
       )
     }</td></tr>
-      ${notesHtml}
+      ${notesHtml}${answersHtml}
       <tr><td style="padding:4px 12px 4px 0;color:#94a3b8">Booked at</td>
           <td style="padding:4px 0">${
       esc(formatClockShortAt(new Date(booking.createdAt), booking.hostTz))

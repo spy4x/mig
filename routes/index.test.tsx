@@ -615,3 +615,26 @@ Deno.test("?field= puts the server's message under that form field; any other va
   assert(notice.includes('role="alert"'), "an unknown field keeps the notice")
   assertFalse(/<input\b[^>]*\bautofocus\b/.test(notice))
 })
+
+Deno.test("mig#132: BOOKING_FIELDS puts each question on the form, and ?field= finds only a question that exists", async () => {
+  const at = `date=${bookableDate()}&slot=09:00`
+  const bookingFields = [
+    { label: "Where did you find me?", required: true, maxLength: 200 },
+  ]
+  const err = encodeURIComponent("Enter an answer.")
+  const under = await renderIndex(
+    `http://localhost/?${at}&err=${err}&field=answer-1`,
+    { bookingFields },
+  )
+  assert(under.includes(">Where did you find me?<span"), "question shown")
+  assertFalse(under.includes('role="alert"'), "no notice")
+  const input = under.match(/<input\b[^>]*\bid="f-answer-1"[^>]*>/)?.[0] ?? ""
+  assert(/\bautofocus\b/.test(input), input)
+
+  const notice = await renderIndex(
+    `http://localhost/?${at}&err=${err}&field=answer-2`,
+    { bookingFields },
+  )
+  assert(notice.includes('role="alert"'), "no such question keeps the notice")
+  assertFalse(notice.includes('name="answer-2"'))
+})

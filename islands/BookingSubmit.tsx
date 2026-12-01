@@ -3,12 +3,15 @@ import { captureTimeZone } from "@spy4x/platform/browser/embed"
 import { isAddress } from "@spy4x/email/address"
 import { Button } from "@spy4x/preact-ui/button"
 import {
+  ANSWER_MISSING,
+  answerTooLong,
   EMAIL_INVALID,
   EMAIL_MISSING,
   NAME_MISSING,
   NAME_TOO_LONG,
 } from "../lib/field-messages.ts"
 import { ConfirmLabel } from "../components/ConfirmLabel.tsx"
+import { answerFieldName, type BookingField } from "../lib/booking-fields.ts"
 
 /*
   Booking submit island.
@@ -39,6 +42,8 @@ export interface FieldErrors {
   email?: string
   /** Only ever the server's message (`?field=notes`); the button checks name and email. */
   notes?: string
+  /** The host's own questions (mig#132), by form name. */
+  [answer: `answer-${number}`]: string | undefined
 }
 
 interface Props {
@@ -50,6 +55,8 @@ interface Props {
    *  fine, so the form shows each one under its field. Always rendered
    *  inside the BookingFlow island, so a function prop is fine here. */
   onFieldErrors?: (errors: FieldErrors) => void
+  /** The host's own questions, checked like the server checks them. */
+  bookingFields?: readonly BookingField[]
 }
 
 // Mirrors lib/validators.ts:BookingSchema (name min 2, the address
@@ -62,8 +69,15 @@ interface Props {
 const NAME_MIN = 2
 const NAME_MAX = 100
 
-/** The first problem with the name and with the email, in the order the form shows them. */
-export function validateBooking(name: string, email: string): FieldErrors {
+/** The first problem with the name, the email and each answer to the
+ *  host's `bookingFields` (`answers`, in their order), in the order the
+ *  form shows them. */
+export function validateBooking(
+  name: string,
+  email: string,
+  bookingFields: readonly BookingField[] = [],
+  answers: readonly string[] = [],
+): FieldErrors {
   const errors: FieldErrors = {}
   const n = name.trim()
   const e = email.trim()
@@ -71,10 +85,20 @@ export function validateBooking(name: string, email: string): FieldErrors {
   else if (n.length > NAME_MAX) errors.name = NAME_TOO_LONG
   if (!e) errors.email = EMAIL_MISSING
   else if (!isAddress(e)) errors.email = EMAIL_INVALID
+  for (const [index, field] of bookingFields.entries()) {
+    const answer = (answers[index] ?? "").trim()
+    if (field.required && !answer) {
+      errors[answerFieldName(index)] = ANSWER_MISSING
+    } else if (answer.length > field.maxLength) {
+      errors[answerFieldName(index)] = answerTooLong(field.maxLength)
+    }
+  }
   return errors
 }
 
-export default function BookingSubmit({ label, onFieldErrors }: Props) {
+export default function BookingSubmit(
+  { label, onFieldErrors, bookingFields = [] }: Props,
+) {
   const [busy, setBusy] = useState(false)
   const [guestTz, setGuestTz] = useState("")
 
@@ -96,13 +120,19 @@ export default function BookingSubmit({ label, onFieldErrors }: Props) {
     const errors = validateBooking(
       String(fd.get("name") ?? ""),
       String(fd.get("email") ?? ""),
+      bookingFields,
+      bookingFields.map((_, index) =>
+        String(fd.get(answerFieldName(index)) ?? "")
+      ),
     )
     onFieldErrors?.(errors)
-    if (errors.name || errors.email) {
+    // Keys are added in the form's order, so the first is the first
+    // invalid field.
+    const first = Object.keys(errors)[0]
+    if (first) {
       e.preventDefault()
       // Move focus to the first invalid field for keyboard users.
-      form.querySelector<HTMLElement>(errors.name ? "#f-name" : "#f-email")
-        ?.focus()
+      form.querySelector<HTMLElement>(`#f-${first}`)?.focus()
       return
     }
     setBusy(true)

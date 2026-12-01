@@ -37,18 +37,29 @@ import { Notice } from "@spy4x/preact-ui/notice"
 import BookingSubmit, { type FieldErrors } from "../islands/BookingSubmit.tsx"
 import { guestTzCaptureScript } from "../lib/guest-tz-script.ts"
 import { ConfirmLabel } from "./ConfirmLabel.tsx"
+import {
+  answerFieldIndex,
+  answerFieldName,
+  type BookingField,
+} from "../lib/booking-fields.ts"
 
 const GUEST_TZ_INPUT_ID = "mig-embed-guest-tz"
 
 /** The form fields a server message can be about (`?field=` on the
  *  redirect, lib/book.ts). */
-export type FormField = "name" | "email" | "notes"
+export type FormField = "name" | "email" | "notes" | `answer-${number}`
 
-/** Reads `?field=`: only the three form fields count, anything else is none. */
-export function parseFormField(value: string | null): FormField | null {
-  return value === "name" || value === "email" || value === "notes"
-    ? value
-    : null
+/** Reads `?field=`: only the form's own fields count, the host's
+ *  `fieldCount` questions among them (`answer-1`, …); anything else is
+ *  none. */
+export function parseFormField(
+  value: string | null,
+  fieldCount = 0,
+): FormField | null {
+  if (value === "name" || value === "email" || value === "notes") return value
+  if (value === null) return null
+  const index = answerFieldIndex(value, fieldCount)
+  return index === null ? null : answerFieldName(index)
 }
 
 interface BookingFormProps {
@@ -85,6 +96,9 @@ interface BookingFormProps {
    *  its first failure. Ignored on the standalone page (no embed
    *  theme to carry). */
   theme?: string | null
+  /** The host's own questions (BOOKING_FIELDS, mig#132), shown after the
+   *  notes. Empty by default: the form asks nothing extra. */
+  bookingFields?: readonly BookingField[]
 }
 
 export function BookingForm({
@@ -99,6 +113,7 @@ export function BookingForm({
   basePath = "",
   guestTz,
   theme,
+  bookingFields = [],
 }: BookingFormProps) {
   const embed = basePath !== ""
   const action = embed ? `${basePath}/book` : "/api/book"
@@ -174,6 +189,26 @@ export function BookingForm({
               class="min-h-20 resize-y"
             />
           </Field>
+          {bookingFields.map((field, index) => {
+            const name = answerFieldName(index)
+            return (
+              <Field
+                key={name}
+                id={`f-${name}`}
+                label={field.label}
+                hint={field.required ? undefined : "Optional"}
+                error={fieldErrors[name]}
+              >
+                <Input
+                  name={name}
+                  required={field.required}
+                  maxLength={field.maxLength}
+                  autocomplete="off"
+                  autofocus={autofocus(name)}
+                />
+              </Field>
+            )
+          })}
 
           {
             /* Honeypot — off-screen, real users never fill it. The server
@@ -209,6 +244,7 @@ export function BookingForm({
               <BookingSubmit
                 label={confirmLabel}
                 onFieldErrors={setFieldErrors}
+                bookingFields={bookingFields}
               />
             )}
             <p class="mt-3 text-sm text-muted">

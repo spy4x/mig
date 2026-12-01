@@ -11,6 +11,14 @@ import { parseAddress } from "@spy4x/email/address"
 import { MIN_SECRET_LENGTH } from "@spy4x/platform/tokens"
 import { isAllowedCalendarUrl } from "./calendar.ts"
 import type { Config } from "./types.ts"
+import { hasHeaderControlCharacters } from "@spy4x/platform/validation/predicates"
+import {
+  ANSWER_MAX_LENGTH_LIMIT,
+  type BookingField,
+  DEFAULT_ANSWER_MAX_LENGTH,
+  LABEL_MAX_LENGTH,
+  MAX_BOOKING_FIELDS,
+} from "./booking-fields.ts"
 
 // @spy4x/platform/tokens refuses a secret that is shorter than 32
 // characters once trimmed, or that holds anything but printable ASCII —
@@ -49,6 +57,42 @@ const converted = <const rule extends Type>(
   parse: (raw: string) => unknown,
   rule: rule,
 ) => type("string").pipe(parse, rule)
+
+// mig#132: the host's own questions, a JSON list of
+// `{ label, required?, maxLength? }`. An unknown key is refused, so a
+// typo such as "requird" stops startup instead of being ignored. The
+// label reaches the owner's mail and invite, so it holds no control
+// character.
+const BookingFieldSchema = type({
+  "+": "reject",
+  label: converted(
+    (raw) => raw.trim(),
+    type("string").narrow((label) =>
+      label !== "" && label.length <= LABEL_MAX_LENGTH &&
+      !hasHeaderControlCharacters(label)
+    ),
+  ),
+  "required?": "boolean",
+  "maxLength?": type("number.integer").narrow((n) =>
+    n >= 1 && n <= ANSWER_MAX_LENGTH_LIMIT
+  ),
+}).pipe((field): BookingField => ({
+  label: field.label,
+  required: field.required ?? false,
+  maxLength: field.maxLength ?? DEFAULT_ANSWER_MAX_LENGTH,
+}))
+const BookingFields = BookingFieldSchema.array().atMostLength(
+  MAX_BOOKING_FIELDS,
+)
+
+// Malformed JSON becomes `undefined`, which the list schema refuses.
+function toJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+}
 
 const toNumber = (raw: string): number => Number(raw)
 
@@ -111,6 +155,7 @@ const ConfigSchema = type({
   CALDAV_CALENDAR_URL: CalDavCalendarUrl,
   CALDAV_USERNAME: CalDavUsername,
   CALDAV_PASSWORD: "string",
+  BOOKING_FIELDS: converted(toJson, BookingFields),
 })
 
 // What a variable is when the operator leaves it unset or blank. The
@@ -135,6 +180,7 @@ const DEFAULTS: Record<string, string> = {
   CALDAV_CALENDAR_URL: "",
   CALDAV_USERNAME: "",
   CALDAV_PASSWORD: "",
+  BOOKING_FIELDS: "[]",
 }
 
 function loadEnv(): Record<string, string> {
@@ -266,6 +312,7 @@ function parseConfig(): Config {
     hideBranding: r.HIDE_BRANDING,
     githubUrl: r.GITHUB_URL,
     version: r.MIG_VERSION,
+    bookingFields: r.BOOKING_FIELDS,
   }
 }
 
