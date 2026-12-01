@@ -77,6 +77,31 @@ steps:
     when:
       event: [push, pull_request]
 
+  # The Lighthouse budget of the public pages (scripts/lighthouse/run.ts):
+  # in Lighthouse mobile, every page scripts/lighthouse/lighthouserc.json
+  # lists scores at least 95 for performance and 100 for accessibility, best
+  # practices and SEO, the median of three runs. It measures the _fresh/
+  # build check left in the workspace, with free slots and a real booking,
+  # through a gzip proxy as Traefik serves it in production. Waits for
+  # embed-check as well, so no other browser shares the CPU: lab performance
+  # falls when it does. Same image and Deno install as embed-check; the image
+  # carries the Node.js and Chromium Lighthouse CI needs. No secrets, no
+  # volumes.
+  lighthouse:
+    image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+    depends_on: [check, embed-check]
+    commands:
+      - |
+          set -e
+          curl -fsSL -o /tmp/deno.zip https://github.com/denoland/deno/releases/download/v2.9.5/deno-x86_64-unknown-linux-gnu.zip
+          echo "8b010a3b1a4a0188a67cdb8a7a27348b2a501af78aec7fc74f2ace167368d530  /tmp/deno.zip" | sha256sum -c -
+          python3 -m zipfile -e /tmp/deno.zip /usr/local/bin
+          chmod +x /usr/local/bin/deno
+      - deno --version
+      - deno task lighthouse
+    when:
+      event: [push, pull_request]
+
   # The release publishes antonshubin/mig to Docker Hub when a v<digit>* tag is
   # pushed, in two steps. The repository is untrusted in Woodpecker: no step
   # mounts a volume or runs privileged. The only agent runs on a private server,

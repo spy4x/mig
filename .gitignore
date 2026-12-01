@@ -37,3 +37,6 @@ _fresh.bak/
 
 # The demo video's last raw take (media/demo/recipe/README.md)
 media/demo/take/
+
+# Lighthouse reports (deno task lighthouse)
+.lighthouseci/
