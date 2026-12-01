@@ -19,7 +19,10 @@ import { newOpaqueToken } from "@spy4x/platform/tokens"
 import { setTransportForTesting } from "../../lib/email.ts"
 import { loadConfirmedData } from "../../lib/confirmed-data.ts"
 import CancelPage, { handler as cancelPage } from "../cancel.tsx"
-import { ConfirmedView } from "../../components/ConfirmedView.tsx"
+import ConfirmedPage, { handler as confirmedRoute } from "../confirmed.tsx"
+import EmbedConfirmedPage, {
+  handler as embedConfirmedRoute,
+} from "../embed/confirmed.tsx"
 import { handler } from "./cancel.ts"
 import { tempDataFile } from "../../lib/test-temp.ts"
 import { NOTES_MAX_LENGTH } from "../../lib/validators.ts"
@@ -374,27 +377,31 @@ Deno.test("mig#108: the cancelled /confirmed page never shows the reason the can
     assertEquals(res.status, 303)
     assertEquals(state.bookings.get(id)?.cancelledReason, reason)
 
-    const confirmed = await loadConfirmedData(
-      {
-        req: new Request(
-          `http://localhost/confirmed?id=${id}&token=${OLD_LINK.raw}`,
-        ),
-        state,
-      } as unknown as Context<State>,
-    )
-    assertEquals(confirmed.mode, "cancelled")
-    assert(!JSON.stringify(confirmed).includes(reason), "not in the page data")
-    const html = renderToString(
-      <ConfirmedView
-        {...confirmed}
-        hostName="Jane Doe"
-        meetingUrl="https://meet.example.com/room"
-        slotDurationMin={30}
-        backHref="/"
-      />,
-    )
-    assert(html.includes("This booking was cancelled"), html)
-    assert(!html.includes(reason), "not on the page")
+    // Each route end to end, handler then page, so neither the shared
+    // lookup nor a page reading the store itself can print it (mig#126).
+    const routes = [
+      ["/confirmed", confirmedRoute, ConfirmedPage],
+      ["/embed/confirmed", embedConfirmedRoute, EmbedConfirmedPage],
+    ] as const
+    for (const [path, route, Page] of routes) {
+      const url = new URL(
+        `http://localhost${path}?id=${id}&token=${
+          encodeURIComponent(OLD_LINK.raw)
+        }&cancelled=1`,
+      )
+      const got = await route.GET!(
+        { req: new Request(url), state, url } as unknown as Context<State>,
+      )
+      const data = (got as unknown as { data: { mode: string } }).data
+      assertEquals(data.mode, "cancelled", path)
+      const html = renderToString(
+        <Page
+          {...({ data, state, url } as unknown as PageProps<never, State>)}
+        />,
+      )
+      assert(html.includes("This booking was cancelled"), `${path}: ${html}`)
+      assert(!html.includes(reason), `${path}: the reason is on the page`)
+    }
   })
 })
 
@@ -721,4 +728,65 @@ Deno.test("mig#143: a cancel whose write fails keeps the booking active and show
     console.error = originalError
     setTransportForTesting({ sendMail: () => Promise.resolve({}) })
   }
+})
+
+// mig#126: both cancels passed the "already cancelled" check before
+// either saved, so the second overwrote who cancelled and both sent mail.
+Deno.test("of two cancels at once, the second keeps the first one's record and sends nothing", async () => {
+  await using file = await tempDataFile()
+  try {
+    const { state, id, guestLink, ownerLink, mails } = await bookThroughRoute(
+      file.path,
+    )
+
+    const [first, second] = await Promise.all([
+      cancelWith(state, guestLink),
+      cancelWith(state, ownerLink),
+    ])
+
+    assertEquals(state.bookings.get(id)?.cancelledBy, "guest")
+    assertEquals(new URL(first.headers.get("location")!).pathname, "/confirmed")
+    assertEquals(new URL(second.headers.get("location")!).pathname, "/cancel")
+    assertEquals(mails.map((m) => m.to).sort(), [
+      "jane@example.com",
+      "visitor@example.com",
+    ])
+  } finally {
+    setTransportForTesting({ sendMail: () => Promise.resolve({}) })
+  }
+})
+
+// mig#126: a post without a form Content-Type reached the form parser,
+// which threw, and the visitor got a 500.
+Deno.test("POST /api/cancel answers a client's malformed post with 415 or 400, never 500", async () => {
+  await using file = await tempDataFile()
+  const bookings = new BookingsStore({ filePath: file.path })
+  await bookings.init()
+  const state = {
+    config: fakeConfig(),
+    bookings,
+    rateLimiter: new MemoryRateLimiter({ windowMs: 300_000, limit: 10 }),
+  } as State
+  const post = async (body: BodyInit, contentType?: string) =>
+    (await handler.POST!(
+      {
+        req: new Request("http://localhost/api/cancel", {
+          method: "POST",
+          body,
+          headers: contentType ? { "content-type": contentType } : {},
+        }),
+        state,
+      } as unknown as Context<State>,
+    ) as Response).status
+  const form = "id=x&token=y"
+
+  assertEquals(await post(new TextEncoder().encode(form)), 415, "no type")
+  assertEquals(await post(`{"id":"x"}`, "application/json"), 415, "JSON")
+  assertEquals(await post(form, "text/plain"), 415, "plain text")
+  assertEquals(await post(form, "multipart/form-data"), 400, "no boundary")
+  assertEquals(
+    await post(form, "application/x-www-form-urlencoded; charset=UTF-8"),
+    303,
+    "a form post still goes through",
+  )
 })
