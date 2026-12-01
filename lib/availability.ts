@@ -311,26 +311,6 @@ function gridSlots(
   return out
 }
 
-/** The slots the booking page shows for a date, `available` false for a
- *  booked one or one inside the minimum notice. Ignores the booking
- *  horizon and blocked dates; `offeredSlots` applies both. */
-export function getSlotsForDate(
-  date: string,
-  availability: Availability,
-  slotMin: number,
-  bookingsForDate: { time: string; status: "active" | "cancelled" }[],
-  hostTz: string,
-  minStartInstant: Date,
-): { time: string; available: boolean }[] {
-  const booked = new Set(
-    bookingsForDate.filter((b) => b.status === "active").map((b) => b.time),
-  )
-  return gridSlots(date, availability, slotMin, hostTz).map((s) => ({
-    time: s.time,
-    available: !booked.has(s.time) && s.instant >= minStartInstant,
-  }))
-}
-
 /** The settings that decide which slots a date offers. */
 export type SlotSettings = Pick<
   Config,

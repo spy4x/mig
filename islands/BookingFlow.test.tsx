@@ -72,10 +72,8 @@ Deno.test("a day whose every time is taken says so and links back to the calenda
     <BookingFlow
       {...BASE}
       selectedDate="2027-01-04"
-      slots={[
-        { time: "09:00", available: false },
-        { time: "09:30", available: false },
-      ]}
+      slots={[]}
+      dayFull
       error={null}
       basePath="/embed"
     />,

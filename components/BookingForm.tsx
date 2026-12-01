@@ -27,7 +27,8 @@
   real <button type="submit"> with the same label.
 */
 
-import { useState } from "preact/hooks"
+import { useEffect, useRef, useState } from "preact/hooks"
+import { loadDetails, saveDetails } from "../lib/booking-draft.ts"
 import { Button } from "@spy4x/preact-ui/button"
 import { Card, CardBody } from "@spy4x/preact-ui/card"
 import { Field } from "@spy4x/preact-ui/field"
@@ -99,6 +100,9 @@ interface BookingFormProps {
   /** The host's own questions (BOOKING_FIELDS, mig#132), shown after the
    *  notes. Empty by default: the form asks nothing extra. */
   bookingFields?: readonly BookingField[]
+  /** The page opened on a server error (`?err=`), so the details this
+   *  tab sent last fill the form again (lib/booking-draft.ts, mig#126). */
+  restoreDetails?: boolean
 }
 
 export function BookingForm({
@@ -114,8 +118,24 @@ export function BookingForm({
   guestTz,
   theme,
   bookingFields = [],
+  restoreDetails = false,
 }: BookingFormProps) {
   const embed = basePath !== ""
+  const formRef = useRef<HTMLFormElement>(null)
+  // Fills only an empty field, so nothing the guest typed is replaced.
+  useEffect(() => {
+    const form = formRef.current
+    if (!restoreDetails || !form) return
+    for (const [key, value] of Object.entries(loadDetails())) {
+      const field = form.elements.namedItem(key)
+      if (
+        (field instanceof HTMLInputElement ||
+          field instanceof HTMLTextAreaElement) && !field.value
+      ) {
+        field.value = value
+      }
+    }
+  }, [])
   const action = embed ? `${basePath}/book` : "/api/book"
   // What the standalone submit button found wrong, shown under each
   // field (BookingSubmit moves focus to the first one).
@@ -138,6 +158,10 @@ export function BookingForm({
 
       <CardBody>
         <form
+          ref={formRef}
+          // Fires only for a post that goes out: BookingSubmit cancels
+          // the click when its own check fails.
+          onSubmit={(e) => saveDetails(new FormData(e.currentTarget))}
           method="POST"
           action={action}
           class="space-y-4"

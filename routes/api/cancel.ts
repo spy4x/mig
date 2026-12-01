@@ -76,7 +76,10 @@ export const handler = define.handlers({
     try {
       await ctx.state.bookings.mutate((draft) => {
         const i = draft.findIndex((x) => x.id === id)
-        if (i === -1) return
+        // Checked again under the mutex: a second cancel that passed the
+        // check above while the first was saving keeps the first one's
+        // record and sends nothing (mig#126).
+        if (i === -1 || draft[i].status === "cancelled") return
         before = draft[i]
         draft[i] = {
           ...before,
@@ -113,6 +116,9 @@ export const handler = define.handlers({
       // (routes/_500.tsx shows this message), not "Already cancelled".
       throw new Error(CANCEL_SAVE_FAILED)
     }
+
+    // Another request cancelled it first: the page says so.
+    if (!before) return back()
 
     // Re-fetch to get the freshly-mutated record
     const updated = ctx.state.bookings.get(id)

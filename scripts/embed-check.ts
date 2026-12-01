@@ -285,8 +285,46 @@ async function withJavaScript(browser: Browser, local: string, smtp: {
       `section[aria-labelledby="step-time"] button:not([disabled])`,
     ).first()
       .click()
-    const before = smtp.mails.length
+    // Someone else takes this time while the guest types (mig#126).
+    const hidden = (name: string) =>
+      frame.locator(`${FORM} input[name="${name}"]`).getAttribute("value")
+    const taken = await fetch(`${local}/embed/book`, {
+      method: "POST",
+      body: new URLSearchParams({
+        name: "Someone Else",
+        email: "else@example.com",
+        date: (await hidden("date")) ?? "",
+        slot: (await hidden("slot")) ?? "",
+        website: "",
+      }),
+      redirect: "manual",
+    })
+    await taken.body?.cancel()
+    check(
+      new URL(taken.headers.get("location") ?? "", local).pathname ===
+        "/embed/confirmed",
+      "another booking takes the time the guest is on",
+    )
     await fillForm(frame, "John Doe", "john@example.com")
+    await frame.waitForURL(/[?&]err=/, { timeout: 30_000 })
+    await frame.locator(
+      `section[aria-labelledby="step-time"] button:not([disabled])`,
+    ).first()
+      .click()
+    await frame.locator(FORM).waitFor({ timeout: 15_000 })
+    // The form fills itself in an effect after hydration, so wait for it.
+    const restored = await frame.waitForFunction(
+      `document.querySelector('${FORM} input[name="name"]')?.value === "John Doe" &&
+        document.querySelector('${FORM} input[name="email"]')?.value === "john@example.com"`,
+      undefined,
+      { timeout: 15_000 },
+    ).then(() => true, () => false)
+    check(
+      restored,
+      "after a time is taken under the guest, the next time's form keeps the name and email",
+    )
+    const before = smtp.mails.length
+    await frame.locator(`${FORM} button[type="submit"]`).click()
     await frame.waitForURL(/\/embed\/confirmed\?/, { timeout: 30_000 })
     check(
       new URL(frame.url()).searchParams.get("theme") === "dark" &&

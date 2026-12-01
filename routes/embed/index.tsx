@@ -55,6 +55,8 @@ export interface EmbedData {
    *  derives the day label, the grid header and the time card's date
    *  from these, the same way it does on `/`. */
   slots: SlotCell[]
+  /** The date has times, but all are booked or past: "No times left". */
+  dayFull: boolean
   monthAnchor: string
   error: string | null
   /** The form field `error` is about (`?field=`), when it is one. */
@@ -154,13 +156,20 @@ export const handler = define.handlers({
     })
 
     let slots: SlotCell[] = []
+    let dayFull = false
     if (date) {
-      const withInstant = offeredSlots(
+      const offered = offeredSlots(
         cfg,
         date,
         ctx.state.bookings.forDate(date),
         now,
       )
+      // Only bookable times, as on `/` and from /api/slots (mig#126): a
+      // booked time would show the host's busy times in the page, and a
+      // booked first time could give the header another offset than the
+      // first time shown.
+      const withInstant = offered.filter((s) => s.available)
+      dayFull = offered.length > 0 && withInstant.length === 0
       // Sorted by instant (mig#15 review) — host-local generation order
       // already happens to be instant-ordered for a single host day,
       // but making the sort explicit means a slot that wraps into the
@@ -199,6 +208,7 @@ export const handler = define.handlers({
         slot,
         dates,
         slots,
+        dayFull,
         monthAnchor,
         error,
         errorField,
@@ -253,6 +263,7 @@ export default define.page<typeof handler>(function Embed({ data, state }) {
     slot,
     dates,
     slots,
+    dayFull,
     monthAnchor,
     error,
     errorField,
@@ -313,6 +324,7 @@ export default define.page<typeof handler>(function Embed({ data, state }) {
         <BookingFlow
           dates={dates}
           slots={slots}
+          dayFull={dayFull}
           selectedDate={date}
           selectedSlot={slot}
           monthAnchor={monthAnchor}

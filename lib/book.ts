@@ -68,17 +68,28 @@ export const MAX_BOOKING_BODY_BYTES = 64 * 1024
 // read gives up with 408, so a slow client cannot hold a request open.
 export const BOOKING_BODY_TIMEOUT_MS = 10_000
 
+/** The body types a form post may have (mig#126). */
+const FORM_CONTENT_TYPE =
+  /^\s*(application\/x-www-form-urlencoded|multipart\/form-data)\s*(;|$)/i
+
 /**
  * The request's form, read with `MAX_BOOKING_BODY_BYTES` as the cap and
- * `timeoutMs` as the stall budget, or the response that refuses it: 413
- * for a body over the cap, 408 for one that stalls. Every route that
- * reads a form from a stranger reads it through this, so none of them
- * buffers a body of any size (mig#73, mig#113).
+ * `timeoutMs` as the stall budget, or the response that refuses it: 415
+ * for a missing or non-form Content-Type, 400 for a body that is not the
+ * form its Content-Type claims, 413 for a body over the cap, 408 for one
+ * that stalls. Every route that reads a form from a stranger reads it
+ * through this, so none of them buffers a body of any size (mig#73,
+ * mig#113) or answers a client's mistake with 500 (mig#126).
  */
 export async function readBoundedForm(
   req: Request,
   timeoutMs: number = BOOKING_BODY_TIMEOUT_MS,
 ): Promise<Result<FormData, Response>> {
+  if (!FORM_CONTENT_TYPE.test(req.headers.get("content-type") ?? "")) {
+    return err(
+      new Response("Send the form as a form post.", { status: 415 }),
+    )
+  }
   try {
     return ok(
       await parseBoundedFormData(req, {
@@ -92,6 +103,10 @@ export async function readBoundedForm(
     }
     if (e instanceof BodyReadTimeoutError) {
       return err(new Response("Request body timed out.", { status: 408 }))
+    }
+    // A multipart body without its boundary, or one cut short.
+    if (e instanceof TypeError) {
+      return err(new Response("The form could not be read.", { status: 400 }))
     }
     throw e
   }
