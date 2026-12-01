@@ -20,7 +20,7 @@ import type { Config } from "./types.ts"
 import { BookingsStore } from "./bookings.ts"
 import { MemoryRateLimiter } from "@spy4x/platform/rate-limit/memory"
 import { isUuid } from "@spy4x/platform/universal/uuid"
-import { getSlotsForDate, parseWeeklyAvailability } from "./availability.ts"
+import { offeredSlots, parseWeeklyAvailability } from "./availability.ts"
 import { futureWeekday } from "./test-dates.ts"
 import { setTransportForTesting } from "./email.ts"
 import { handleBookingSubmit } from "./book.ts"
@@ -1016,17 +1016,8 @@ Deno.test("mig#19: the loser of a slot race sends no email and stores no booking
     assertEquals(sentTo.length, 2, `sent: ${sentTo}`)
 
     // The slot list for that date shows the slot as unavailable — the
-    // same booked-time computation routes/index.tsx inlines to render
-    // the picker (booked = the active bookings' times for the date).
-    const minStart = new Date(Date.now() + cfg.minNoticeHours * 3600_000)
-    const daySlots = getSlotsForDate(
-      date,
-      cfg.weeklyAvailability,
-      cfg.slotDurationMin,
-      bookings.forDate(date),
-      cfg.hostTz,
-      minStart,
-    )
+    // rule the picker, /embed and /api/slots share.
+    const daySlots = offeredSlots(cfg, date, bookings.forDate(date), new Date())
     assertEquals(daySlots.find((s) => s.time === "09:00")?.available, false)
   } finally {
     setTransportForTesting(defaultTransport())

@@ -1,10 +1,25 @@
 import { assertEquals, assertThrows } from "@std/assert"
 import {
   _internals,
-  getSlotsForDate,
+  offeredSlots,
   parseBlockedDates,
   parseWeeklyAvailability,
+  type SlotSettings,
 } from "../lib/availability.ts"
+
+/** Berlin, Sundays 01:00–04:00 in 30-minute slots, no notice, a long
+ *  horizon and no blocked dates. */
+const SUNDAY_NIGHTS: SlotSettings = {
+  hostTz: "Europe/Berlin",
+  weeklyAvailability: parseWeeklyAvailability("SUN 01:00-04:00"),
+  slotDurationMin: 30,
+  minNoticeHours: 0,
+  bookingHorizonDays: 365,
+  blockedDates: new Set(),
+}
+
+/** "Now" for the `offeredSlots` tests: before every date they ask about. */
+const BEFORE_MARCH = new Date("2027-03-01T00:00:00Z")
 
 Deno.test("parseWeeklyAvailability — single day", () => {
   const a = parseWeeklyAvailability("MON 09:00-17:00")
@@ -273,17 +288,33 @@ Deno.test("_internals.parseHHMM — malformed format throws, value-free", () => 
 // time forward (Berlin's 02:30 on 2027-03-28 becomes 03:30), so a
 // 02:00 or 02:30 slot would duplicate the real 03:00 and 03:30 ones.
 // 2027-03-28 is a Sunday; Berlin's clocks jump from 02:00 to 03:00.
-Deno.test("getSlotsForDate — a slot inside the spring-forward gap is not offered", () => {
-  const slots = getSlotsForDate(
-    "2027-03-28",
-    parseWeeklyAvailability("SUN 01:00-04:00"),
-    30,
-    [],
-    "Europe/Berlin",
-    new Date(0),
-  )
+Deno.test("offeredSlots — a slot inside the spring-forward gap is not offered", () => {
+  const slots = offeredSlots(SUNDAY_NIGHTS, "2027-03-28", [], BEFORE_MARCH)
 
   assertEquals(slots.map((s) => s.time), ["01:00", "01:30", "03:00", "03:30"])
+})
+
+Deno.test("offeredSlots — a blocked date offers no slot, the next one still does", () => {
+  const cfg = { ...SUNDAY_NIGHTS, blockedDates: new Set(["2027-03-21"]) }
+
+  assertEquals(offeredSlots(cfg, "2027-03-21", [], BEFORE_MARCH), [])
+  assertEquals(offeredSlots(cfg, "2027-03-28", [], BEFORE_MARCH).length, 4)
+})
+
+Deno.test("offeredSlots — an active booking makes its slot unavailable, a cancelled one does not", () => {
+  const slots = offeredSlots(SUNDAY_NIGHTS, "2027-03-21", [
+    { time: "01:00", status: "active" },
+    { time: "01:30", status: "cancelled" },
+  ], BEFORE_MARCH)
+
+  assertEquals(slots.map((s) => [s.time, s.available]), [
+    ["01:00", false],
+    ["01:30", true],
+    ["02:00", true],
+    ["02:30", true],
+    ["03:00", true],
+    ["03:30", true],
+  ])
 })
 
 // mig#57: "2026-02-30" used to be kept as a blocked date that could
