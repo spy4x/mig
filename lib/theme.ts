@@ -105,6 +105,29 @@ export function forcedThemeFor(
   return configured === "auto" ? null : configured
 }
 
+/** The theme the server paints on `<html>` (the `dark` class and
+ *  `color-scheme`), so a visitor without JavaScript sees it (mig#148):
+ *  the forced one, else the owner's `THEME` when it is `light` or `dark`.
+ *  `null` for `auto`, where the `THEME_AUTO_ATTRIBUTE` marker follows the
+ *  system instead. Unlike a forced theme, the owner's `THEME` keeps the
+ *  bootstrap script, which repaints a visitor's stored choice before the
+ *  first paint. */
+export function serverTheme(
+  forcedTheme: "light" | "dark" | null,
+  configured: ThemeParam,
+): "light" | "dark" | null {
+  if (forcedTheme) return forcedTheme
+  const parsed = parseThemeParam(configured)
+  return parsed === "auto" ? null : parsed
+}
+
+/** Hides the theme button when scripting is off: it cannot work without
+ *  JavaScript, and its server-rendered label cannot know a visitor's
+ *  system theme. Rendered inside `<noscript>` in `<head>` (mig#148).
+ *  `visibility` rather than `display`, so the header keeps its height. */
+export const NO_SCRIPT_THEME_TOGGLE_STYLE =
+  "<style>.mig-needs-js{visibility:hidden}</style>"
+
 /** Whether `<html>` renders the library's `THEME_AUTO_ATTRIBUTE`, so a
  *  visitor without JavaScript on a dark system gets the dark palette.
  *  Only when nothing forces a theme and the owner's `THEME` is `auto`:

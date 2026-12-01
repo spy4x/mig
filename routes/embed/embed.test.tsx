@@ -433,7 +433,10 @@ Deno.test("/embed's own confirm label converts into the visitor's zone, not the 
     state: { config: cfg } as unknown as State,
   }
   const html = renderToString(<EmbedPage {...props} />)
-  const confirmButtonText = html.match(/Confirm — [^<]+/)?.[0]
+  // The label's "UTC±N" sits in its own nowrap span (mig#148), so the
+  // tags inside the button are dropped before comparing.
+  const confirmButtonText = html.match(/Confirm — .*?<\/button>/)?.[0]
+    .replace(/<[^>]+>/g, "")
   assertEquals(
     confirmButtonText,
     "Confirm — Mon, 5 Oct, 22:00, New York, UTC-4",

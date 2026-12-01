@@ -49,6 +49,13 @@ export interface ConfirmedViewProps extends ConfirmedData {
  *  readers move there, and the outline stays off: it is not a control. */
 const MAIN_TARGET = { id: "main", tabIndex: -1 } as const
 
+/** Every state's heading takes focus on load (mig#148), so a screen
+ *  reader announces the outcome first. `autofocus` needs no script; a
+ *  browser ignores it inside a cross-origin /embed iframe, which keeps
+ *  the host page's focus where it was. */
+const HEADING_CLASS =
+  "text-2xl font-semibold tracking-tight text-balance text-foreground outline-hidden"
+
 const DEFAULT_CANCELLED_MAIN_CLASS = "flex-1 px-4 py-12 outline-hidden sm:px-6"
 
 export function ConfirmedView(props: ConfirmedViewProps) {
@@ -71,7 +78,7 @@ export function ConfirmedView(props: ConfirmedViewProps) {
     return (
       <main {...MAIN_TARGET} class="flex-1 px-4 py-12 outline-hidden sm:px-6">
         <div class="mx-auto w-full max-w-md text-center">
-          <h1 class="text-2xl font-semibold tracking-tight text-balance text-foreground">
+          <h1 tabIndex={-1} autofocus class={HEADING_CLASS}>
             We couldn't find this booking
           </h1>
           <div class="mt-4">
@@ -117,7 +124,7 @@ export function ConfirmedView(props: ConfirmedViewProps) {
           <div class="mb-4 inline-flex size-12 items-center justify-center rounded-full border border-subtle bg-surface text-muted">
             <IconMinus class="size-6" />
           </div>
-          <h1 class="text-2xl font-semibold tracking-tight text-balance text-foreground">
+          <h1 tabIndex={-1} autofocus class={HEADING_CLASS}>
             This booking was cancelled
           </h1>
           <p class="mt-2 text-sm text-muted tabular-nums">
@@ -144,7 +151,7 @@ export function ConfirmedView(props: ConfirmedViewProps) {
           <div class="mb-4 inline-flex size-12 items-center justify-center rounded-full bg-success-soft text-success">
             <IconCheck class="size-6" />
           </div>
-          <h1 class="text-2xl font-semibold tracking-tight text-balance text-foreground">
+          <h1 tabIndex={-1} autofocus class={HEADING_CLASS}>
             You're booked with {hostName}
           </h1>
           <p class="mt-2 text-sm text-pretty text-muted">

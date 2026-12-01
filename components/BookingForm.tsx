@@ -36,6 +36,7 @@ import { Input, Textarea } from "@spy4x/preact-ui/input"
 import { Notice } from "@spy4x/preact-ui/notice"
 import BookingSubmit, { type FieldErrors } from "../islands/BookingSubmit.tsx"
 import { guestTzCaptureScript } from "../lib/guest-tz-script.ts"
+import { ConfirmLabel } from "./ConfirmLabel.tsx"
 import {
   answerFieldIndex,
   answerFieldName,
@@ -272,7 +273,7 @@ export function BookingForm({
 function PlainSubmitButton({ label }: { label: string }) {
   return (
     <Button type="submit" class="w-full min-h-11 sm:min-h-9">
-      {label}
+      <ConfirmLabel label={label} />
     </Button>
   )
 }

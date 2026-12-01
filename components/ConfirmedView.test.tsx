@@ -89,6 +89,21 @@ Deno.test("every /confirmed state's main content is the skip link's focusable ta
   }
 })
 
+// mig#148 — focus lands on the outcome, with or without JavaScript.
+Deno.test("every /confirmed state puts focus on its heading on load", () => {
+  const states: Array<[string, Partial<ConfirmedViewProps>]> = [
+    ["not found", { state: "missing", booking: null }],
+    ["cancelled", { mode: "cancelled" }],
+    ["booked", {}],
+  ]
+  for (const [name, overrides] of states) {
+    const h1 = render(overrides).match(/<h1\b[^>]*>/)?.[0] ?? ""
+    assert(h1.includes('tabindex="-1"'), `${name}: ${h1}`)
+    assert(/\bautofocus\b/.test(h1), `${name}: ${h1}`)
+    assert(h1.includes("outline-hidden"), `${name}: ${h1}`)
+  }
+})
+
 Deno.test("the booked page's two buttons sit together: centred from sm, stacked full width on a phone", () => {
   const html = render({})
   const row = html.match(
