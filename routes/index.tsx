@@ -72,7 +72,10 @@ export default define.page(function Index(ctx) {
   const date = parseDateParam(url.searchParams.get("date"), cfg.hostTz)
   const slot = parseSlotParam(url.searchParams.get("slot"))
   const error = url.searchParams.get("err")
-  const errorField = parseFormField(url.searchParams.get("field"))
+  const errorField = parseFormField(
+    url.searchParams.get("field"),
+    cfg.bookingFields?.length,
+  )
   const monthParam = parseMonthParam(url.searchParams.get("month"))
 
   // Visitor timezone (mig#18) — read and validated the same way
@@ -202,6 +205,13 @@ export default define.page(function Index(ctx) {
               error={error}
               errorField={errorField}
               tz={tz}
+              {
+                // Only when set, so the island's serialized props stay
+                // as they were without BOOKING_FIELDS (mig#132).
+                ...(cfg.bookingFields?.length
+                  ? { bookingFields: cfg.bookingFields }
+                  : {})
+              }
             />
           </div>
         </div>

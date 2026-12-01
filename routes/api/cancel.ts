@@ -7,6 +7,12 @@ import { sendCancellationEmails } from "../../lib/email.ts"
 import { notifyBookingCancelled } from "../../lib/notify.ts"
 import { removeBookingFromCalendar } from "../../lib/calendar.ts"
 import { NOTES_MAX_LENGTH } from "../../lib/validators.ts"
+import type { Booking } from "../../lib/types.ts"
+
+/** What the guest reads on the error page when the cancel cannot be
+ *  saved. The booking stays active, so a retry can still cancel it. */
+const CANCEL_SAVE_FAILED =
+  "We couldn't cancel your booking, so it is still active. Please try again in a moment."
 
 /** The reason as it is stored and mailed to the owner: trimmed and cut
  *  to the length the booking form's notes may have. The form's own
@@ -63,18 +69,49 @@ export const handler = define.handlers({
     if (!cancelledBy || booking.status === "cancelled") return back()
     const cancelledAt = new Date().toISOString()
 
+    // mutate()'s draft is a shallow copy, so the record is replaced by a
+    // changed copy, never changed in place: in place would change the
+    // in-memory record even when the write fails (mig#143).
+    let before: Booking | undefined
     try {
       await ctx.state.bookings.mutate((draft) => {
-        const b = draft.find((x) => x.id === id)
-        if (!b) return
-        b.status = "cancelled"
-        b.cancelledAt = cancelledAt
-        b.cancelledBy = cancelledBy
-        b.cancelledReason = reason || undefined
+        const i = draft.findIndex((x) => x.id === id)
+        if (i === -1) return
+        before = draft[i]
+        draft[i] = {
+          ...before,
+          status: "cancelled",
+          cancelledAt,
+          cancelledBy,
+          cancelledReason: reason || undefined,
+        }
       })
     } catch (e) {
-      console.error("mig: cancel failed:", e)
-      return back()
+      // The write failed, so the file still holds the active booking.
+      // mutate() assigns its in-memory array before it awaits the write,
+      // so memory says cancelled: put the active record back, the way
+      // lib/book.ts undoes a booking whose save failed. That second
+      // mutate() assigns before it writes too, so memory is right even
+      // if its own write fails, and the file never held the cancel.
+      console.error("mig: cancel persist FAILED; booking=" + id, e)
+      if (before) {
+        const original = before
+        try {
+          await ctx.state.bookings.mutate((draft) => {
+            const i = draft.findIndex((x) => x.id === id)
+            if (i !== -1) draft[i] = original
+          })
+        } catch (rollbackErr) {
+          console.error(
+            "mig: cancel rollback write FAILED; booking=" + id +
+              " is active in memory and on disk",
+            rollbackErr,
+          )
+        }
+      }
+      // Thrown, so the guest gets the normal error page with a 500
+      // (routes/_500.tsx shows this message), not "Already cancelled".
+      throw new Error(CANCEL_SAVE_FAILED)
     }
 
     // Re-fetch to get the freshly-mutated record

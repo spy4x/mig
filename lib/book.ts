@@ -27,7 +27,8 @@ import { clientIp, humanRetry } from "@spy4x/platform/rate-limit/client-ip"
 import { EARLIEST_DATE } from "./clock.ts"
 import { isDateOpen, offeredSlots } from "./availability.ts"
 import { err, ok, type Result } from "./types.ts"
-import { BookingSchema } from "./validators.ts"
+import { BookingSchema, parseAnswers } from "./validators.ts"
+import { answerFieldIndex } from "./booking-fields.ts"
 import { isHoneypotFilled } from "@spy4x/platform/validation/predicates"
 import {
   BodyReadTimeoutError,
@@ -123,6 +124,7 @@ export async function handleBookingSubmit(
   options: BookingSubmitOptions = {},
 ): Promise<Response> {
   const cfg = ctx.state.config
+  const bookingFields = cfg.bookingFields ?? []
   // mig#59: only the header TRUSTED_PROXY_HEADER names is read, and the
   // socket address is the fallback. With the setting unset, no header is
   // read, so a client connecting directly cannot pick its own bucket by
@@ -141,7 +143,11 @@ export async function handleBookingSubmit(
   ): Response {
     const params = new URLSearchParams({ err: message })
     // The form shows a message about one of its fields under that field.
-    if (field === "name" || field === "email" || field === "notes") {
+    if (
+      field === "name" || field === "email" || field === "notes" ||
+      (field !== undefined &&
+        answerFieldIndex(field, bookingFields.length) !== null)
+    ) {
       params.set("field", field)
     }
     if (state?.date) params.set("date", state.date)
@@ -229,6 +235,13 @@ export async function handleBookingSubmit(
     )
   }
   const input = parsed.data
+  // mig#132: the host's own questions, checked after the built-in fields
+  // so the form's messages follow its order.
+  const answers = parseAnswers(bookingFields, (name) => form.get(name))
+  if (!answers.success) {
+    const issue = answers.error.issues[0]
+    return errRedirect(issue.message, redirectState, issue.path[0])
+  }
 
   // Honeypot — silently accept and pretend to succeed (no booking).
   // Any value counts as filled, whitespace included: a bot that types
@@ -312,6 +325,9 @@ export async function handleBookingSubmit(
     guestName: input.name.trim(),
     guestEmail: input.email.trim().toLowerCase(),
     notes: input.notes.trim() || undefined,
+    // Left out with no answers, so a booking without BOOKING_FIELDS is
+    // stored exactly as before.
+    ...(answers.answers.length > 0 ? { answers: answers.answers } : {}),
     cancelTokenHash: tokenHash,
     ownerCancelTokenHash: ownerTokenHash,
     status: "active" as const,

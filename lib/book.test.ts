@@ -2335,3 +2335,103 @@ Deno.test("mig#139: without CalDAV settings a booking sends no calendar request"
   assertStringIncludes(locationPath(res), "/confirmed?")
   assertEquals(dav.requests.length, 0)
 })
+
+// ─── The host's own questions (BOOKING_FIELDS, mig#132) ──────────────
+
+const QUESTIONS = [
+  { label: "Where did you find me?", required: true, maxLength: 50 },
+  { label: "Company", required: false, maxLength: 20 },
+]
+
+async function bookWithQuestions(
+  overrides: Record<string, string>,
+  bookingFields: Config["bookingFields"] | "unset" = QUESTIONS,
+  caldav?: Config["caldav"],
+): Promise<{ res: Response; bookings: BookingsStore }> {
+  const config: Config = { ...fakeConfig(), caldav }
+  if (bookingFields !== "unset") config.bookingFields = bookingFields
+  await using file = await tempDataFile()
+  const bookings = new BookingsStore({ filePath: file.path })
+  await bookings.init()
+  const ctx = stubContext({
+    config,
+    bookings,
+    rateLimiter: new MemoryRateLimiter({ windowMs: 300_000, limit: 10 }),
+    fields: validFields(futureWeekday(3, HOST_TZ), "09:00", overrides),
+  })
+  return { res: await handleBookingSubmit(ctx, ""), bookings }
+}
+
+Deno.test("mig#132: a required question left empty sends the visitor back to it and books nothing", async () => {
+  const { res, bookings } = await bookWithQuestions({ "answer-1": " " })
+  const url = new URL(res.headers.get("location")!)
+  assertEquals(url.pathname, "/")
+  assertEquals(url.searchParams.get("field"), "answer-1")
+  assertEquals(url.searchParams.get("err"), "Enter an answer.")
+  assertEquals(url.searchParams.get("slot"), "09:00", "stays on the form")
+  assertEquals(bookings.list().length, 0)
+})
+
+Deno.test("mig#132: an answer over its maxLength is refused and its value never rides on the redirect", async () => {
+  const long = "Z".repeat(21)
+  const { res, bookings } = await bookWithQuestions({
+    "answer-1": "Search",
+    "answer-2": long,
+  })
+  const url = new URL(res.headers.get("location")!)
+  assertEquals(url.searchParams.get("field"), "answer-2")
+  assertEquals(
+    url.searchParams.get("err"),
+    "Enter an answer of 20 characters or fewer.",
+  )
+  assertFalse(url.search.includes(long), url.search)
+  assertEquals(bookings.list().length, 0)
+})
+
+Deno.test("mig#132: answers reach the owner's mail and calendar event, never the guest's mail", async () => {
+  const sent: Array<{ to: string; text: string; html: string }> = []
+  setTransportForTesting(mailRecorder(sent))
+  using dav = fakeCalDav()
+  try {
+    const { res, bookings } = await bookWithQuestions(
+      { "answer-1": "Typedanswer from an AI chat" },
+      QUESTIONS,
+      TEST_CALDAV,
+    )
+    assertStringIncludes(locationPath(res), "/confirmed?")
+    const [booking] = bookings.list()
+    assertEquals(booking.answers, [
+      {
+        label: "Where did you find me?",
+        answer: "Typedanswer from an AI chat",
+      },
+    ])
+    const owner = sent.find((m) => m.to === "jane@example.com")
+    const guest = sent.find((m) => m.to === "visitor@example.com")
+    assert(owner && guest, "both mails sent")
+    assertStringIncludes(owner.text, "Typedanswer from an AI chat")
+    assertStringIncludes(owner.html, "Typedanswer from an AI chat")
+    for (const part of [guest.text, guest.html]) {
+      assertFalse(part.includes("Typedanswer"), part)
+      assertFalse(part.includes("Where did you find me?"), part)
+    }
+    const ics = dav.requests[0].body.replace(/\r\n[ \t]/g, "")
+    assertStringIncludes(ics, "Typedanswer from an AI chat")
+    // The guest is no attendee, so a calendar server never sends it on.
+    assertFalse(ics.includes("ATTENDEE"), ics)
+  } finally {
+    setTransportForTesting(defaultTransport())
+  }
+})
+
+Deno.test("mig#132: without BOOKING_FIELDS a booking is stored exactly as before, with no answers key", async () => {
+  for (const bookingFields of ["unset" as const, []]) {
+    const { bookings } = await bookWithQuestions(
+      { "answer-1": "ignored" },
+      bookingFields,
+    )
+    const [booking] = bookings.list()
+    assert(booking, "booked")
+    assertFalse(Object.hasOwn(booking, "answers"), JSON.stringify(booking))
+  }
+})
