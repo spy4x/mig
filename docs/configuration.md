@@ -36,6 +36,7 @@ or malformed required variable stops the process.
 | `CALDAV_CALENDAR_URL`  | no       | —       | Full URL of the CalDAV calendar every booking is written to, such as a "Meetings" calendar. `https://`, or `http://` on localhost only, with no username or password in it. Set all three `CALDAV_*` or none.                                            |
 | `CALDAV_USERNAME`      | no       | —       | CalDAV login. No colon.                                                                                                                                                                                                                                  |
 | `CALDAV_PASSWORD`      | no       | —       | CalDAV password; an app password is best. Never logged, mailed or shown.                                                                                                                                                                                 |
+| `BOOKING_FIELDS`       | no       | —       | Your own plain-text questions on the booking form, as a JSON list. The answers reach you only. See [below](#your-own-questions-booking_fields).                                                                                                          |
 
 `DATA_PATH` (where bookings are stored) and `MIG_VERSION` (the version shown in
 the footer) are described in [`.env.example`](../.env.example).
@@ -80,3 +81,26 @@ the attached `.ics` file; an ntfy push goes out too when ntfy is set up. mig
 does not retry. The event carries no organizer or attendees, so a calendar
 server that sends invitations itself (Stalwart does) never mails the guest a
 second one.
+
+## Your own questions (`BOOKING_FIELDS`)
+
+`BOOKING_FIELDS` adds plain-text questions to the booking form, after Notes. It
+is a JSON list of at most 10 questions:
+
+```
+BOOKING_FIELDS='[{"label":"Where did you find me?","required":true}]'
+```
+
+| Key         | Required | Default | Meaning                                       |
+| ----------- | -------- | ------- | --------------------------------------------- |
+| `label`     | yes      | —       | The question, 1 to 100 characters on one line |
+| `required`  | no       | `false` | The guest cannot book without answering       |
+| `maxLength` | no       | `200`   | The longest answer, 1 to 500 characters       |
+
+Any other key, malformed JSON or a value out of range stops startup. Unset, the
+form is as it always was.
+
+The answers reach you only: your "New booking" email, the invite attached to it,
+your calendar event and your ntfy push. The guest's email, the guest's invite
+and every page leave them out. Your calendar event carries no attendees, so a
+calendar server never sends it to the guest.

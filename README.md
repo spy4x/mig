@@ -101,6 +101,13 @@ Blocked dates, notice period, booking horizon, rate limit, theme, branding, NTFY
 and your CalDAV calendar (`CALDAV_CALENDAR_URL`, `CALDAV_USERNAME`,
 `CALDAV_PASSWORD`) are optional: see [configuration.md](docs/configuration.md).
 
+To ask guests your own questions, list them in `BOOKING_FIELDS`. The answers go
+to you only, never to the guest:
+
+```
+BOOKING_FIELDS='[{"label":"Where did you find me?","required":true}]'
+```
+
 ## Embed it
 
 ```html
