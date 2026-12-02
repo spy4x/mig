@@ -37,6 +37,8 @@ steps:
       event: [push, pull_request, tag, manual]
     commands:
       - deno --version
+      # scripts/pre-push-hook.test.ts runs real git, which the image lacks.
+      - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
       - deno install --frozen
       - deno task check
       - deno task test
