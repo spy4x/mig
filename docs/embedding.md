@@ -40,6 +40,12 @@ script for that and the day's times (`/api/slots`) load from mig's own origin as
 ordinary requests, which framing rules don't cover. Without JavaScript, every
 step is a plain link or form post and booking still works.
 
+`GET /api/slots?date=YYYY-MM-DD` answers
+`{ "date", "slots": [{ "time", "available": true }], "full" }`. It lists only
+the times a guest can book, the same ones the picker shows, so it never tells
+anyone when you are busy. `full` is `true` when the day has working hours but
+every time is booked or too soon.
+
 ## Theme
 
 An iframe's `prefers-color-scheme` follows the _visitor's_ OS, not the page

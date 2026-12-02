@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- `/api/slots` lists only the times a guest can book. It used to list booked
+  times too, marked `available: false`, so anyone could read when the host was
+  busy. A new `full` field says a day's times are all taken.
+
+### Fixed
+
+- When a time is taken a moment before Confirm, or the server refuses one field,
+  the form keeps the name, email and notes the guest typed (with JavaScript).
+- `/api/cancel`, `/api/book` and `/embed/book` answer a post without a form
+  `Content-Type` with 415 and a broken form with 400, not 500.
+- Two cancels of one booking at the same moment no longer overwrite who
+  cancelled it, and the second sends no mail.
+- On a daylight-saving day whose first times are booked, a time no longer
+  repeats the offset the zone line above it already shows.
+- A day's times that fail to load show only the error, not also "isn't taking
+  meetings".
+- A send to an SMTP relay that stops answering fails after 30 seconds instead of
+  holding the booking for up to ten minutes.
+
 ## [2.2.2] - 2026-11-24
 
 ### Security

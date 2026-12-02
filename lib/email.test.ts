@@ -6,6 +6,7 @@ import {
   sendBookingCorrectionEmail,
   sendEmail,
   setTransportForTesting,
+  SMTP_TIMEOUT_MS,
 } from "./email.ts"
 import type { Booking, Config } from "./types.ts"
 import { startSmtpSink } from "../scripts/local-app.ts"
@@ -767,6 +768,42 @@ Deno.test("mig#119: every link in the booking and cancellation emails is mig's t
       "expected at least one brand-coloured link",
     )
     assertEquals([...new Set(brand)], ["#46bba5"])
+  }
+})
+
+// mig#126: port 465's implicit TLS was checked only by reading
+// @spy4x/email. The factory gets the settings nodemailer would get.
+Deno.test("port 465 connects over TLS, any other port requires STARTTLS, and every send has a deadline", async () => {
+  const seen: Record<string, unknown>[] = []
+  setTransportForTesting((settings) => {
+    seen.push(settings as Record<string, unknown>)
+    return { sendMail: () => Promise.resolve({}) }
+  })
+  try {
+    const config = makeConfig()
+    for (const port of [465, 587]) {
+      await sendEmail(
+        { ...config, smtp: { ...config.smtp, port } },
+        { to: "visitor@example.com", subject: "Hi", text: "Hi" },
+      )
+    }
+  } finally {
+    setTransportForTesting(null)
+  }
+  const [implicit, starttls] = seen
+  assertEquals([implicit.secure, implicit.requireTLS], [true, undefined])
+  assertEquals([starttls.secure, starttls.requireTLS], [false, true])
+  // A relay that stops answering fails the send within this, instead of
+  // nodemailer's ten minutes; it bounds the two sink tests below too.
+  for (const settings of seen) {
+    assertEquals(
+      [
+        settings.connectionTimeout,
+        settings.greetingTimeout,
+        settings.socketTimeout,
+      ],
+      [SMTP_TIMEOUT_MS, SMTP_TIMEOUT_MS, SMTP_TIMEOUT_MS],
+    )
   }
 })
 

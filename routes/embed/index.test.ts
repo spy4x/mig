@@ -76,12 +76,28 @@ function fakeConfig(): Config {
 async function handlerData(
   url: string,
   cfgOverrides: Partial<Config> = {},
+  booked: { date: string; time: string }[] = [],
 ): Promise<EmbedData> {
   const cfg = { ...fakeConfig(), ...cfgOverrides }
   await using file = await tempDataFile()
   const path = file.path
   const bookings = new BookingsStore({ filePath: path })
   await bookings.init()
+  await bookings.mutate((draft) => {
+    for (const { date, time } of booked) {
+      draft.push({
+        id: `booked-${date}-${time}`,
+        createdAt: new Date().toISOString(),
+        date,
+        time,
+        hostTz: cfg.hostTz,
+        guestName: "Someone Else",
+        guestEmail: "else@example.com",
+        cancelTokenHash: "h",
+        status: "active",
+      })
+    }
+  })
   const req = new Request(url)
   const ctx = {
     req,
@@ -127,8 +143,9 @@ function renderedLabels(html: string): RenderedLabels {
 async function renderEmbed(
   url: string,
   cfgOverrides: Partial<Config> = {},
+  booked: { date: string; time: string }[] = [],
 ): Promise<{ data: EmbedData; html: string }> {
-  const data = await handlerData(url, cfgOverrides)
+  const data = await handlerData(url, cfgOverrides, booked)
   const config = { ...fakeConfig(), ...cfgOverrides }
   // deno-lint-ignore no-explicit-any
   const html = renderToString((EmbedPage as any)({ data, state: { config } }))
@@ -139,49 +156,96 @@ async function renderEmbed(
 async function getEmbedData(
   url: string,
   cfgOverrides: Partial<Config> = {},
+  booked: { date: string; time: string }[] = [],
 ): Promise<EmbedData & RenderedLabels> {
-  const { data, html } = await renderEmbed(url, cfgOverrides)
+  const { data, html } = await renderEmbed(url, cfgOverrides, booked)
   return { ...data, ...renderedLabels(html) }
 }
 
-Deno.test("after a conflict, the slot list shows the taken slot disabled", async () => {
+Deno.test("a booked time is left out of the slots /embed hands the island", async () => {
   // Companion to lib/book.test.ts's conflict-drops-slot test: once the
   // booking exists, the picker route itself (not the write path) must
-  // show that slot disabled so the visitor can't pick it again.
-  const cfg = fakeConfig()
+  // not offer that slot again. These slots are the island's props,
+  // which the page carries, so a booked time here would show the
+  // host's busy times to anyone reading the page (mig#126).
   const date = bookableDate()
-  await using file = await tempDataFile()
-  const path = file.path
-  const bookings = new BookingsStore({ filePath: path })
-  await bookings.init()
-  await bookings.mutate((draft) => {
-    draft.push({
-      id: "01EXISTING",
-      createdAt: new Date().toISOString(),
-      date,
-      time: "09:00",
-      hostTz: HOST_TZ,
-      guestName: "Someone Else",
-      guestEmail: "else@example.com",
-      cancelTokenHash: "h",
-      status: "active",
-    })
-  })
-  const req = new Request(`http://localhost/embed?date=${date}`)
-  const ctx = {
-    req,
-    state: {
-      config: cfg,
-      bookings,
-      rateLimiter: new MemoryRateLimiter({ windowMs: 300_000, limit: 10 }),
+  const data = await handlerData(
+    `http://localhost/embed?date=${date}`,
+    { minNoticeHours: 0 },
+    [{ date, time: "09:00" }],
+  )
+  assertEquals(data.slots.find((s: SlotCell) => s.time === "09:00"), undefined)
+  assertEquals(data.slots[0]?.time, "09:30")
+})
+
+Deno.test("/embed's calendar counts one free time fewer on a day with a booking", async () => {
+  // MON-FRI 09:00-17:00 in 30-minute slots: 16 times a day.
+  const date = bookableDate()
+  const next = futureWeekday(3, HOST_TZ)
+  const data = await handlerData(
+    "http://localhost/embed",
+    { minNoticeHours: 0 },
+    [{ date, time: "09:00" }],
+  )
+  const count = (d: string) => data.dates.find((c) => c.date === d)?.slots
+  assertEquals(count(date), 15)
+  assertEquals(count(next), 16)
+})
+
+Deno.test("a day whose every time is booked is full, a day the host does not work is not", async () => {
+  const date = bookableDate()
+  const allDay = Array.from({ length: 16 }, (_, i) => ({
+    date,
+    time: `${String(9 + Math.floor(i / 2)).padStart(2, "0")}:${
+      i % 2 ? "30" : "00"
+    }`,
+  }))
+  const full = await handlerData(
+    `http://localhost/embed?date=${date}`,
+    { minNoticeHours: 0 },
+    allDay,
+  )
+  assertEquals([full.slots, full.dayFull], [[], true])
+  const off = await handlerData(
+    `http://localhost/embed?date=${date}`,
+    {
+      minNoticeHours: 0,
+      weeklyAvailability: parseWeeklyAvailability("SAT-SUN 09:00-17:00"),
     },
-  } as unknown as Context<State>
-  const res = await handler.GET!(ctx)
-  const data = (res as unknown as { data: EmbedData }).data
-  const taken = data.slots.find((s: SlotCell) => s.time === "09:00")
-  const free = data.slots.find((s: SlotCell) => s.time === "09:30")
-  assertEquals(taken?.available, false)
-  assertEquals(free?.available, true)
+  )
+  assertEquals([off.slots, off.dayFull], [[], false])
+})
+
+Deno.test("on a daylight-saving day whose earlier times are booked, the zone line takes the first time shown", async () => {
+  // Tokyo host, New York visitor, 2026-03-08: host 06:00-15:30 is still
+  // UTC-5 in New York, 16:00 onward is UTC-4. With every UTC-5 time
+  // booked, the line said UTC-5 while the first time shown repeated
+  // "UTC-4" beside itself (mig#126).
+  const early = Array.from({ length: 20 }, (_, i) => ({
+    date: "2026-03-08",
+    time: `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${
+      i % 2 ? "30" : "00"
+    }`,
+  }))
+  const data = await getEmbedData(
+    `http://localhost/embed?date=2026-03-08&tz=${
+      encodeURIComponent(NY_VISITOR_TZ)
+    }`,
+    {
+      hostTz: TOKYO_HOST_TZ,
+      weeklyAvailability: parseWeeklyAvailability("SUN 06:00-18:00"),
+      bookingHorizonDays: 3650,
+    },
+    early,
+  )
+  assertEquals(data.slots[0]?.time, "16:00")
+  assertEquals(data.zoneLabel, "New York, UTC-4")
+  assertEquals(data.slots.map((s) => s.offsetNote), [
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ])
 })
 
 Deno.test("mig#15: /embed with a valid tz renders the slot list in the visitor's zone", async () => {

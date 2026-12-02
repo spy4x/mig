@@ -98,7 +98,60 @@ Deno.test("mig#57: /api/slots answers 400 for a date before 1980", async () => {
   assertEquals(lastBefore.status, 400)
   assertEquals(await lastBefore.json(), { error: "bad date" })
   assertEquals(first.status, 200)
-  assertEquals(await first.json(), { date: "1980-01-01", slots: [] })
+  assertEquals(await first.json(), {
+    date: "1980-01-01",
+    slots: [],
+    full: false,
+  })
+})
+
+// mig#126: the list carried booked times as `available: false`, so
+// anyone could read when the host was busy, which the picker hides.
+Deno.test("/api/slots lists only bookable times, and calls a day with none left full", async () => {
+  await using file = await tempDataFile()
+  const bookings = new BookingsStore({ filePath: file.path })
+  await bookings.init()
+  const config = {
+    ...fakeConfig(),
+    weeklyAvailability: parseWeeklyAvailability("MON-SUN 09:00-10:00"),
+    bookingHorizonDays: 14,
+  }
+  const today = isoDateInTz(new Date(), "Europe/Berlin")
+  const date = addDays(today, 3, "Europe/Berlin")
+  const book = (time: string) =>
+    bookings.mutate((draft) => {
+      draft.push({
+        id: `booked-${time}`,
+        createdAt: new Date().toISOString(),
+        date,
+        time,
+        hostTz: "Europe/Berlin",
+        guestName: "Someone Else",
+        guestEmail: "else@example.com",
+        cancelTokenHash: "h",
+        status: "active",
+      })
+    })
+  const get = async () =>
+    await (await handler.GET!(
+      {
+        req: new Request(`http://localhost/api/slots?date=${date}`),
+        state: {
+          config,
+          bookings,
+          rateLimiter: new MemoryRateLimiter({ windowMs: 300_000, limit: 10 }),
+        },
+      } as unknown as Context<State>,
+    ) as Response).json()
+
+  await book("09:00")
+  assertEquals(await get(), {
+    date,
+    slots: [{ time: "09:30", available: true }],
+    full: false,
+  })
+  await book("09:30")
+  assertEquals(await get(), { date, slots: [], full: true })
 })
 
 // mig#113: the list ignored the booking horizon, so a date far past it
