@@ -194,6 +194,8 @@ fresh agent on support duty) confirms at a glance which build is live.
 ## Commands
 
 ```bash
+deno task hooks:install # once per clone: pre-push refuses a push while check is red
+deno install           # once per fresh worktree, before tests or the check
 deno task dev          # vite dev server, HMR
 deno task build        # production build → _fresh/
 deno task start        # serve the build
