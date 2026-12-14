@@ -23,7 +23,11 @@ import {
   CalendarOutcome,
   removeBookingFromCalendar,
 } from "./calendar.ts"
-import { clientIp, humanRetry } from "@spy4x/platform/rate-limit/client-ip"
+import {
+  clientIp,
+  clientIpBucket,
+  humanRetry,
+} from "@spy4x/platform/rate-limit/client-ip"
 import { EARLIEST_DATE } from "./clock.ts"
 import { isDateOpen, offeredSlots } from "./availability.ts"
 import { err, ok, type Result } from "./types.ts"
@@ -222,8 +226,8 @@ export async function handleBookingSubmit(
     slot: capRedirectField(String(form.get("slot") || "") || undefined),
   }
 
-  // Rate limit per IP
-  const limit = ctx.state.rateLimiter.check(ip)
+  // Rate limit per IP; an IPv6 client owns a whole /64, so it counts as one (mig#177).
+  const limit = ctx.state.rateLimiter.check(clientIpBucket(ip))
   if (!limit.allowed) {
     return errRedirect(
       `Too many attempts. Try again in ${humanRetry(limit.retryAfterMs)}.`,

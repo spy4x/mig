@@ -82,6 +82,7 @@ src/
 │   ├── availability.ts      — weekly pattern + blocked-dates parser
 │   ├── bookings.ts          — JSON store (mutex + atomic write: @spy4x/platform)
 │   ├── cancel-token.ts      — whose cancel link (guest's or owner's) a token is
+│   ├── rate-limit.ts        — booking rate limiter: 5-minute window, bounded bucket count
 │   ├── email.ts             — email content; sending via @spy4x/email
 │   ├── notify.ts            — ntfy pushes (client: @spy4x/integrations), NTFY_MODE
 │   ├── calendar.ts          — booking → owner's CalDAV calendar, CALDAV_* (client: @spy4x/caldav)
