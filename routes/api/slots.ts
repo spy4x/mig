@@ -30,7 +30,7 @@ export const handler = define.handlers({
     const offered = offeredSlots(
       cfg,
       date,
-      ctx.state.bookings.forDate(date),
+      ctx.state.bookings.list(),
       new Date(),
     )
     const slots = offered.filter((s) => s.available)

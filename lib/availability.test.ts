@@ -303,8 +303,18 @@ Deno.test("offeredSlots — a blocked date offers no slot, the next one still do
 
 Deno.test("offeredSlots — an active booking makes its slot unavailable, a cancelled one does not", () => {
   const slots = offeredSlots(SUNDAY_NIGHTS, "2027-03-21", [
-    { time: "01:00", status: "active" },
-    { time: "01:30", status: "cancelled" },
+    {
+      date: "2027-03-21",
+      time: "01:00",
+      hostTz: "Europe/Berlin",
+      status: "active",
+    },
+    {
+      date: "2027-03-21",
+      time: "01:30",
+      hostTz: "Europe/Berlin",
+      status: "cancelled",
+    },
   ], BEFORE_MARCH)
 
   assertEquals(slots.map((s) => [s.time, s.available]), [
@@ -330,4 +340,156 @@ Deno.test("parseBlockedDates — a date that is not on the calendar throws, nami
     }
     assertEquals(err, "entry 2: not a real calendar date", value)
   }
+})
+
+// mig#176: overlapping windows used to emit the same slot twice — two
+// chips with one Preact key — and let a guest book both copies.
+Deno.test("parseWeeklyAvailability — overlapping windows on a day merge into one", () => {
+  const a = parseWeeklyAvailability(
+    "MON-FRI 09:00-17:00, WED 12:00-19:00, FRI 10:00-11:00",
+  )
+  assertEquals(a.MON, [{ startMin: 540, endMin: 1020 }])
+  assertEquals(a.WED, [{ startMin: 540, endMin: 1140 }])
+  assertEquals(a.FRI, [{ startMin: 540, endMin: 1020 }])
+})
+
+Deno.test("parseWeeklyAvailability — touching windows stay apart", () => {
+  const a = parseWeeklyAvailability("MON 09:00-12:00, MON 12:00-13:00")
+  assertEquals(a.MON, [
+    { startMin: 540, endMin: 720 },
+    { startMin: 720, endMin: 780 },
+  ])
+})
+
+Deno.test("offeredSlots — overlapping windows offer each time once", () => {
+  const cfg = {
+    ...SUNDAY_NIGHTS,
+    weeklyAvailability: parseWeeklyAvailability(
+      "SUN 01:00-03:00, SUN 02:00-04:00",
+    ),
+  }
+  const times = offeredSlots(cfg, "2027-03-21", [], BEFORE_MARCH).map((s) =>
+    s.time
+  )
+  assertEquals(times, ["01:00", "01:30", "02:00", "02:30", "03:00", "03:30"])
+})
+
+Deno.test("offeredSlots — an availability built by hand with overlapping ranges offers each time once", () => {
+  const cfg = {
+    ...SUNDAY_NIGHTS,
+    weeklyAvailability: {
+      ...SUNDAY_NIGHTS.weeklyAvailability,
+      SUN: [{ startMin: 60, endMin: 180 }, { startMin: 120, endMin: 240 }],
+    },
+  }
+  const times = offeredSlots(cfg, "2027-03-21", [], BEFORE_MARCH).map((s) =>
+    s.time
+  )
+  assertEquals(new Set(times).size, times.length, times.join(","))
+})
+
+/** An active booking in Berlin at `date` `time`. */
+function held(date: string, time: string, durationMin?: number) {
+  return {
+    date,
+    time,
+    hostTz: "Europe/Berlin",
+    status: "active" as const,
+    ...(durationMin === undefined ? {} : { durationMin }),
+  }
+}
+
+function availability(
+  cfg: SlotSettings,
+  date: string,
+  booked: ReturnType<typeof held>[],
+) {
+  return offeredSlots(cfg, date, booked, BEFORE_MARCH).map((
+    s,
+  ) => [s.time, s.available])
+}
+
+Deno.test("offeredSlots — a longer booking blocks every slot it overlaps", () => {
+  assertEquals(
+    availability(SUNDAY_NIGHTS, "2027-03-21", [
+      held("2027-03-21", "01:00", 60),
+    ]),
+    [
+      ["01:00", false],
+      ["01:30", false],
+      ["02:00", true],
+      ["02:30", true],
+      ["03:00", true],
+      ["03:30", true],
+    ],
+  )
+})
+
+// SLOT_DURATION_MIN went from 30 to 60 after these were booked.
+Deno.test("offeredSlots — a booking made under a shorter slot length still blocks the slots it overlaps", () => {
+  const cfg = { ...SUNDAY_NIGHTS, slotDurationMin: 60 }
+  assertEquals(
+    availability(cfg, "2027-03-21", [held("2027-03-21", "01:30", 30)]),
+    [
+      ["01:00", false],
+      ["02:00", true],
+      ["03:00", true],
+    ],
+  )
+})
+
+Deno.test("offeredSlots — a booking stored without its length counts as the current slot length", () => {
+  const cfg = { ...SUNDAY_NIGHTS, slotDurationMin: 60 }
+  assertEquals(availability(cfg, "2027-03-21", [held("2027-03-21", "01:30")]), [
+    ["01:00", false],
+    ["02:00", false],
+    ["03:00", true],
+  ])
+})
+
+// 2027-03-28: Berlin jumps from 02:00 to 03:00, so 01:30 + 60 minutes
+// is 03:30 on the wall clock, not 02:30.
+Deno.test("offeredSlots — overlap across the spring-forward jump is measured in real time", () => {
+  assertEquals(
+    availability(SUNDAY_NIGHTS, "2027-03-28", [
+      held("2027-03-28", "01:30", 60),
+    ]),
+    [
+      ["01:00", true],
+      ["01:30", false],
+      ["03:00", false],
+      ["03:30", true],
+    ],
+  )
+})
+
+// 2027-10-31: Berlin falls back from 03:00 to 02:00, so 02:00 (the
+// first one) + 90 minutes is 02:30 on the second pass, before 03:00.
+Deno.test("offeredSlots — overlap across the fall-back hour is measured in real time", () => {
+  const cfg = { ...SUNDAY_NIGHTS, slotDurationMin: 60 }
+  assertEquals(
+    availability(cfg, "2027-10-31", [held("2027-10-31", "02:00", 90)]),
+    [
+      ["01:00", true],
+      ["02:00", false],
+      ["03:00", true],
+    ],
+  )
+})
+
+Deno.test("offeredSlots — a booking late the day before blocks the first slot after midnight", () => {
+  const cfg = {
+    ...SUNDAY_NIGHTS,
+    weeklyAvailability: parseWeeklyAvailability(
+      "SUN 23:00-24:00, MON 00:00-02:00",
+    ),
+    slotDurationMin: 60,
+  }
+  assertEquals(
+    availability(cfg, "2027-03-22", [held("2027-03-21", "23:30", 60)]),
+    [
+      ["00:00", false],
+      ["01:00", true],
+    ],
+  )
 })

@@ -12,7 +12,13 @@
 //   2026-12-24..2026-12-26                     (range, ISO, ..)
 // Range inclusive both ends.
 
-import type { Availability, Config, DayOfWeek } from "./types.ts"
+import type {
+  Availability,
+  Booking,
+  Config,
+  DayOfWeek,
+  TimeRange,
+} from "./types.ts"
 import { addDays, isoDateInTz, minToHHMM, zonedDateTime } from "@spy4x/time/tz"
 import { hostSlotInstant, isCalendarDateTime } from "./clock.ts"
 
@@ -152,13 +158,24 @@ export function parseWeeklyAvailability(s: string): Availability {
     }
   }
 
-  // Sort + sanity: any day with at least one range is fine; otherwise
-  // caller decides if "no availability at all" is a problem (it isn't —
-  // it just means the picker shows the empty state).
-  for (const d of DAYS) {
-    out[d].sort((a, b) => a.startMin - b.startMin)
-  }
+  // A day with no range is fine: the picker shows the empty state.
+  for (const d of DAYS) out[d] = mergeOverlapping(out[d])
 
+  return out
+}
+
+/** `ranges` sorted, with overlapping ones merged into one, so no two
+ *  ranges offer the same slot (mig#176). Touching ranges (09:00-12:00,
+ *  12:00-13:00) stay apart: they never share a slot, and merging them
+ *  would move the second one's grid. */
+function mergeOverlapping(ranges: TimeRange[]): TimeRange[] {
+  const out: TimeRange[] = []
+  for (const r of [...ranges].sort((a, b) => a.startMin - b.startMin)) {
+    const last = out.at(-1)
+    if (last && r.startMin < last.endMin) {
+      last.endMin = Math.max(last.endMin, r.endMin)
+    } else out.push({ ...r })
+  }
   return out
 }
 
@@ -293,22 +310,62 @@ interface GridSlot {
 /** The grid a date's availability makes: each range's start, start +
  *  slot length, and so on, while a whole slot still fits the range. A
  *  time inside a spring-forward gap is left out, since the host's clock
- *  never shows it (mig#57). */
+ *  never shows it (mig#57), and so is a time an earlier range already
+ *  gave (mig#176). */
 function gridSlots(
   date: string,
   availability: Availability,
   slotMin: number,
   hostTz: string,
 ): GridSlot[] {
-  const out: GridSlot[] = []
+  const out = new Map<string, GridSlot>()
   for (const range of availability[dayNameFromDate(date, hostTz)]) {
     for (let m = range.startMin; m <= range.endMin - slotMin; m += slotMin) {
       const time = minToHHMM(m)
       const instant = hostSlotInstant(date, time, hostTz)
-      if (instant) out.push({ time, instant })
+      if (instant) out.set(time, { time, instant })
     }
   }
-  return out
+  return [...out.values()]
+}
+
+/** The fields of a stored booking that decide which time it holds. */
+export type HeldBooking = Pick<
+  Booking,
+  "date" | "time" | "hostTz" | "status" | "durationMin"
+>
+
+/**
+ * True when a meeting of `slotMin` minutes starting at `start` overlaps
+ * an active booking in `bookings`: `[start, start + length)` against
+ * each one's, in real instants, so a DST jump or a changed slot length
+ * is measured right (mig#176). A booking stored without `durationMin`
+ * counts as `slotMin`, the current `SLOT_DURATION_MIN`.
+ */
+export function overlapsActiveBooking(
+  start: Date,
+  slotMin: number,
+  bookings: readonly HeldBooking[],
+): boolean {
+  const startMs = start.getTime()
+  const endMs = startMs + slotMin * 60_000
+  return bookings.some((b) => {
+    if (b.status !== "active") return false
+    const held = heldStart(b)
+    if (held === null) return false
+    return held < endMs && startMs < held + (b.durationMin ?? slotMin) * 60_000
+  })
+}
+
+/** The instant a stored booking starts at, or null when its wall clock
+ *  never occurs in its zone or is malformed. Such a record holds no
+ *  time, rather than breaking every page that lists slots. */
+function heldStart(b: HeldBooking): number | null {
+  try {
+    return hostSlotInstant(b.date, b.time, b.hostTz)?.getTime() ?? null
+  } catch {
+    return null
+  }
 }
 
 /** The settings that decide which slots a date offers. */
@@ -348,7 +405,7 @@ export interface OfferedSlot {
   time: string
   /** The instant the slot starts at. */
   instant: Date
-  /** False when an active booking holds it or it starts inside the
+  /** False when it overlaps an active booking or starts inside the
    *  minimum notice. */
   available: boolean
 }
@@ -358,18 +415,21 @@ export interface OfferedSlot {
  * booking page, `/embed`, `/api/slots` and the booking route share, so
  * the slots a page shows and the slots the server accepts cannot drift
  * apart (mig#113): a blocked date or a date past the horizon offers
- * nothing, and only times on the grid are offered.
+ * nothing, and only times on the grid are offered. `bookings` may hold
+ * every stored booking: only those dated the day before, the day itself
+ * or the day after can overlap one of its slots, since a slot lasts at
+ * most 8 hours.
  */
 export function offeredSlots(
   cfg: SlotSettings,
   date: string,
-  bookingsForDate: { time: string; status: "active" | "cancelled" }[],
+  bookings: readonly HeldBooking[],
   now: Date,
 ): OfferedSlot[] {
   if (!isDateOpen(cfg, date, now)) return []
-  const booked = new Set(
-    bookingsForDate.filter((b) => b.status === "active").map((b) => b.time),
-  )
+  const first = addDays(date, -1, cfg.hostTz)
+  const last = addDays(date, 1, cfg.hostTz)
+  const near = bookings.filter((b) => b.date >= first && b.date <= last)
   const minStart = new Date(now.getTime() + cfg.minNoticeHours * 3600_000)
   return gridSlots(
     date,
@@ -378,7 +438,8 @@ export function offeredSlots(
     cfg.hostTz,
   ).map((s) => ({
     ...s,
-    available: !booked.has(s.time) && s.instant >= minStart,
+    available: s.instant >= minStart &&
+      !overlapsActiveBooking(s.instant, cfg.slotDurationMin, near),
   }))
 }
 

@@ -148,9 +148,10 @@ export const handler = define.handlers({
       ? date.slice(0, 8) + "01"
       : today.slice(0, 8) + "01"
 
+    const bookings = ctx.state.bookings.list()
     const dates: DateCell[] = candidates.map((d) => {
       // offeredSlots gives nothing for a blocked date or one past the horizon.
-      const slots = offeredSlots(cfg, d, ctx.state.bookings.forDate(d), now)
+      const slots = offeredSlots(cfg, d, bookings, now)
         .filter((s) => s.available).length
       return { date: d, slots }
     })
@@ -161,7 +162,7 @@ export const handler = define.handlers({
       const offered = offeredSlots(
         cfg,
         date,
-        ctx.state.bookings.forDate(date),
+        bookings,
         now,
       )
       // Only bookable times, as on `/` and from /api/slots (mig#126): a

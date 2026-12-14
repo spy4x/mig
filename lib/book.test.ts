@@ -2455,3 +2455,83 @@ Deno.test("mig#132: without BOOKING_FIELDS a booking is stored exactly as before
     assertFalse(Object.hasOwn(booking, "answers"), JSON.stringify(booking))
   }
 })
+
+// ─── Overlapping bookings (mig#176) ──────────────────────────────────
+
+/** Books `slot` on `date` through `basePath` with `existing` already
+ *  stored, and returns the response and the store. */
+async function bookOver(
+  cfg: Config,
+  existing: { time: string; durationMin?: number },
+  slot: string,
+  basePath: "" | "/embed" = "",
+) {
+  await using file = await tempDataFile()
+  const bookings = new BookingsStore({ filePath: file.path })
+  await bookings.init()
+  const date = futureWeekday(3, HOST_TZ)
+  await bookings.mutate((draft) => {
+    draft.push({
+      id: "01EXISTING",
+      createdAt: new Date().toISOString(),
+      date,
+      time: existing.time,
+      ...(existing.durationMin === undefined
+        ? {}
+        : { durationMin: existing.durationMin }),
+      hostTz: HOST_TZ,
+      guestName: "Someone Else",
+      guestEmail: "else@example.com",
+      cancelTokenHash: "h",
+      status: "active",
+    })
+  })
+  const ctx = stubContext({
+    config: cfg,
+    bookings,
+    rateLimiter: new MemoryRateLimiter({ windowMs: 300_000, limit: 10 }),
+    fields: validFields(date, slot),
+  })
+  const res = await handleBookingSubmit(ctx, basePath)
+  return { res, stored: bookings.list() }
+}
+
+for (const basePath of ["", "/embed"] as const) {
+  Deno.test(`mig#176: POST ${basePath}/book refuses a slot inside a longer active booking`, async () => {
+    const { res, stored } = await bookOver(
+      fakeConfig(),
+      { time: "09:00", durationMin: 60 },
+      "09:30",
+      basePath,
+    )
+    assertEquals(res.status, 303)
+    assertStringIncludes(locationPath(res), "err=")
+    assertEquals(stored.length, 1)
+  })
+}
+
+Deno.test("mig#176: after SLOT_DURATION_MIN grows, a booking stored without its length still blocks an overlapping slot", async () => {
+  const cfg = { ...fakeConfig(), slotDurationMin: 60 }
+  const { res, stored } = await bookOver(cfg, { time: "09:30" }, "09:00")
+  assertStringIncludes(locationPath(res), "err=")
+  assertEquals(stored.length, 1)
+})
+
+Deno.test("mig#176: a slot that only touches an active booking's end is booked", async () => {
+  const { res, stored } = await bookOver(fakeConfig(), {
+    time: "09:00",
+    durationMin: 60,
+  }, "10:00")
+  assertStringIncludes(locationPath(res), "/confirmed?")
+  assertEquals(stored.length, 2)
+})
+
+Deno.test("mig#176: a new booking stores its length", async () => {
+  const cfg = { ...fakeConfig(), slotDurationMin: 45 }
+  const { stored } = await bookOver(
+    cfg,
+    { time: "13:00", durationMin: 30 },
+    "09:00",
+  )
+  assertEquals(stored.find((b) => b.id !== "01EXISTING")?.durationMin, 45)
+})

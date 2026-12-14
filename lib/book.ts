@@ -29,7 +29,11 @@ import {
   humanRetry,
 } from "@spy4x/platform/rate-limit/client-ip"
 import { EARLIEST_DATE } from "./clock.ts"
-import { isDateOpen, offeredSlots } from "./availability.ts"
+import {
+  isDateOpen,
+  offeredSlots,
+  overlapsActiveBooking,
+} from "./availability.ts"
 import { err, ok, type Result } from "./types.ts"
 import { BookingSchema, parseAnswers } from "./validators.ts"
 import { answerFieldIndex } from "./booking-fields.ts"
@@ -340,6 +344,7 @@ export async function handleBookingSubmit(
     date: input.date,
     time: input.slot,
     hostTz: cfg.hostTz,
+    durationMin: cfg.slotDurationMin,
     guestTz: input.guestTz,
     guestName: input.name.trim(),
     guestEmail: input.email.trim().toLowerCase(),
@@ -357,13 +362,10 @@ export async function handleBookingSubmit(
   // the slot; the loser finds out here, before it has sent anything.
   try {
     const result = await ctx.state.bookings.mutate((draft) => {
-      const conflict = draft.find(
-        (b) =>
-          b.status === "active" &&
-          b.date === input.date &&
-          b.time === input.slot,
-      )
-      if (conflict) {
+      // Any overlap, not only the same start: a longer booking, one made
+      // under another SLOT_DURATION_MIN, or one across a DST change
+      // (mig#176).
+      if (overlapsActiveBooking(offered.instant, cfg.slotDurationMin, draft)) {
         return { ok: false as const }
       }
       draft.push(booking)
