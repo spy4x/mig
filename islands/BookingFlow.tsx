@@ -1,5 +1,5 @@
 import type { Ref } from "preact"
-import { useEffect } from "preact/hooks"
+import { useEffect, useRef } from "preact/hooks"
 import { useSignal } from "@preact/signals"
 import { Button } from "@spy4x/preact-ui/button"
 import { Card } from "@spy4x/preact-ui/card"
@@ -14,6 +14,11 @@ import { DateCard } from "../components/DateCard.tsx"
 import { TimeCard } from "../components/TimeCard.tsx"
 import { BookingForm, type FormField } from "../components/BookingForm.tsx"
 import { forgetDetails } from "../lib/booking-draft.ts"
+import {
+  createSlotsLoader,
+  followHistory,
+  type SlotsLoader,
+} from "../lib/picker-state.ts"
 import { pickerHref, pickerLinks } from "../lib/picker-links.ts"
 import type { BookingField } from "../lib/booking-fields.ts"
 import { isoDateInTz, zonedDateTime } from "@spy4x/time/tz"
@@ -184,9 +189,25 @@ export default function BookingFlow(props: BookingFlowProps) {
   const slot = useSignal<string | null>(props.selectedSlot)
   const month = useSignal<string>(props.monthAnchor)
   const slots = useSignal<SlotCell[]>(props.slots)
+  // The date `slots` belong to: the route's slots are the selected
+  // date's. A handler compares it with `date` to spot another day's.
+  const slotsDate = useSignal<string | null>(props.selectedDate)
   const dayFull = useSignal(props.dayFull ?? false)
   const loading = useSignal(false)
   const fetchError = useSignal<string | null>(null)
+  // One slot loader per mount, in a ref so every render and the
+  // popstate listener share its request token and abort controller
+  // (mig#178): a slow /api/slots answer for an earlier date is aborted
+  // and dropped, never shown under the date picked after it.
+  const loaderRef = useRef<SlotsLoader | null>(null)
+  loaderRef.current ??= createSlotsLoader({
+    slots,
+    slotsDate,
+    dayFull,
+    loading,
+    fetchError,
+  })
+  const loader = loaderRef.current
   // Visitor timezone — read once on mount. Used to re-format the
   // date/time labels in the visitor's local TZ.
   const guestTz = useSignal<string>("")
@@ -224,61 +245,16 @@ export default function BookingFlow(props: BookingFlowProps) {
   // ─── Effects ──────────────────────────────────────────────────────
 
   // Browser back/forward → sync signals from URL. popstate fires after
-  // the URL changes; we re-parse searchParams and update state. We
+  // the URL changes; followHistory re-parses it, refusing an impossible
+  // date such as 2026-02-30, and loads the slots the new step needs. We
   // do NOT call pushState here — that would create a loop.
   useEffect(() => {
     function onPop() {
-      const u = new URL(globalThis.location.href)
-      const d = u.searchParams.get("date")
-      const s = u.searchParams.get("slot")
-      const m = u.searchParams.get("month")
-      date.value = d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null
-      slot.value = s && /^\d{2}:\d{2}$/.test(s) ? s : null
-      if (m && /^\d{4}-\d{2}-\d{2}$/.test(m)) month.value = m
-      // Re-fetch slots for the (possibly new) date so the grid is
-      // accurate after back-navigation.
-      if (date.value && !slot.value) void fetchSlots(date.value)
-      else if (!date.value) slots.value = []
+      followHistory(globalThis.location.href, { date, slot, month }, loader)
     }
     globalThis.addEventListener("popstate", onPop)
     return () => globalThis.removeEventListener("popstate", onPop)
   }, [])
-
-  // ─── Fetch /api/slots ────────────────────────────────────────────
-
-  // Request token: increments on every fetch call. The handler
-  // compares its captured token against the current one before
-  // committing results — if a newer fetch has been kicked off, the
-  // older response is discarded. Without this, rapid date picks
-  // (A then B with A responding slower than B) leave `slots.value`
-  // showing A's slots while `date.value === B`. Server-side validation
-  // catches any actual booking attempt, but the UX is misleading.
-  let slotsReqToken = 0
-
-  async function fetchSlots(forDate: string): Promise<void> {
-    const myToken = ++slotsReqToken
-    loading.value = true
-    fetchError.value = null
-    try {
-      const r = await fetch(`/api/slots?date=${encodeURIComponent(forDate)}`, {
-        headers: { accept: "application/json" },
-      })
-      if (myToken !== slotsReqToken) return // superseded
-      if (!r.ok) {
-        fetchError.value = "Could not load times. Please try again."
-        return
-      }
-      const body = await r.json() as { slots?: SlotCell[]; full?: boolean }
-      if (myToken !== slotsReqToken) return // superseded between ok + json
-      slots.value = Array.isArray(body.slots) ? body.slots : []
-      dayFull.value = body.full === true
-    } catch {
-      if (myToken !== slotsReqToken) return
-      fetchError.value = "Network error. Please try again."
-    } finally {
-      if (myToken === slotsReqToken) loading.value = false
-    }
-  }
 
   // ─── URL sync ────────────────────────────────────────────────────
 
@@ -314,7 +290,7 @@ export default function BookingFlow(props: BookingFlowProps) {
     serverError.value = null
     stepChanges.value++
     pushUrl({ date: d })
-    void fetchSlots(d)
+    void loader.load(d)
   }
 
   function onSelectMonth(m: string): void {
@@ -342,7 +318,8 @@ export default function BookingFlow(props: BookingFlowProps) {
   function clearDate(): void {
     date.value = null
     slot.value = null
-    slots.value = []
+    // Aborts a load in flight, so no spinner or error stays behind.
+    loader.reset()
     serverError.value = null
     stepChanges.value++
     pushUrl({ date: null, slot: null })
@@ -353,6 +330,8 @@ export default function BookingFlow(props: BookingFlowProps) {
     serverError.value = null
     stepChanges.value++
     pushUrl({ date: date.value, slot: null })
+    // After Back, the slots shown may be another day's.
+    if (date.value) void loader.ensure(date.value)
   }
 
   // ─── Derived labels (visitor TZ after hydration) ────────────────
