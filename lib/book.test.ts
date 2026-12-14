@@ -751,8 +751,8 @@ Deno.test("a refused submission after the limit caps an oversized date or tz", a
   await bookings.init()
   const date = futureWeekday(3, HOST_TZ)
   // limit: 1 — the first submission consumes the only slot in the
-  // window, same as the test above, so the second one is the one
-  // that's rate-limited and hits the cap.
+  // window, and validation refuses the second one for its date before
+  // the limiter is checked; the redirect cap holds either way.
   const rateLimiter = new MemoryRateLimiter({ windowMs: 300_000, limit: 1 })
   const first = await handleBookingSubmit(
     stubContext({
