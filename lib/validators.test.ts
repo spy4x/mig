@@ -458,6 +458,25 @@ Deno.test("parseAnswers turns a line break into a space and refuses other contro
   assertEquals(answersFrom({ "answer-1": "AI\u0000" }).success, false)
 })
 
+// mig#179: a form post sends each line break of a textarea as "\r\n", so
+// 500 characters typed in the browser can arrive as more than 500.
+Deno.test("booking validator counts a CRLF line break as one character and stores \\n", () => {
+  const typed = "a\n".repeat(250)
+  const posted = typed.replaceAll("\n", "\r\n")
+  const result = BookingSchema.safeParse({ ...validBooking, notes: posted })
+  assertEquals(result.success, true)
+  if (result.success) assertEquals(result.data.notes, typed)
+
+  const loneCr = BookingSchema.safeParse({ ...validBooking, notes: "one\rtwo" })
+  assertEquals(loneCr.success && loneCr.data.notes, "one\ntwo")
+
+  const over = BookingSchema.safeParse({
+    ...validBooking,
+    notes: `${typed}x`.replaceAll("\n", "\r\n"),
+  })
+  assertEquals(over.success, false)
+})
+
 Deno.test("booking validator rejects control characters", () => {
   assertEquals(
     BookingSchema.safeParse({ ...validBooking, name: "Visitor\nInjected" })

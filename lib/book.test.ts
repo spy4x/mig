@@ -740,7 +740,10 @@ Deno.test("a rate-limited redirect keeps date and tz", async () => {
   assertEquals(url.searchParams.get("slot"), null)
 })
 
-Deno.test("a rate-limited redirect caps an oversized date or tz instead of carrying it whole", async () => {
+// Since mig#179 validation runs before the rate limit, so this second
+// submission is refused for its date, not rate-limited; the cap must hold
+// either way.
+Deno.test("a refused submission after the limit caps an oversized date or tz", async () => {
   const cfg = fakeConfig()
   await using file = await tempDataFile()
   const path = file.path
@@ -787,6 +790,111 @@ Deno.test("a rate-limited redirect caps an oversized date or tz instead of carry
   const url = new URL(loc)
   assertEquals(url.searchParams.get("date")?.length, 100)
   assertEquals(url.searchParams.get("tz")?.length, 100)
+})
+
+// mig#179: with RATE_LIMIT_PER_5MIN=1, a typo must not use up the only
+// attempt in the window, or the visitor who fixes it is locked out.
+for (const basePath of ["", "/embed"]) {
+  Deno.test(`mig#179: a visitor who fixes a typo under "${basePath}" books on retry`, async () => {
+    const cfg = fakeConfig()
+    await using file = await tempDataFile()
+    const bookings = new BookingsStore({ filePath: file.path })
+    await bookings.init()
+    const date = futureWeekday(3, HOST_TZ)
+    const rateLimiter = new MemoryRateLimiter({ windowMs: 300_000, limit: 1 })
+
+    const typo = await handleBookingSubmit(
+      stubContext({
+        config: cfg,
+        bookings,
+        rateLimiter,
+        fields: validFields(date, "09:00", { email: "visitor@" }),
+      }),
+      basePath,
+    )
+    assertEquals(
+      new URL(typo.headers.get("location")!).searchParams.get("field"),
+      "email",
+    )
+
+    const retry = await handleBookingSubmit(
+      stubContext({
+        config: cfg,
+        bookings,
+        rateLimiter,
+        fields: validFields(date, "09:00"),
+      }),
+      basePath,
+    )
+    const path = locationPath(retry)
+    assert(path.startsWith(`${basePath}/confirmed?id=`), path)
+    assertEquals(bookings.list().length, 1)
+  })
+}
+
+Deno.test("mig#179: a missing answer to the host's question does not use up the attempt", async () => {
+  const cfg: Config = { ...fakeConfig(), bookingFields: QUESTIONS }
+  await using file = await tempDataFile()
+  const bookings = new BookingsStore({ filePath: file.path })
+  await bookings.init()
+  const date = futureWeekday(3, HOST_TZ)
+  const rateLimiter = new MemoryRateLimiter({ windowMs: 300_000, limit: 1 })
+
+  await handleBookingSubmit(
+    stubContext({
+      config: cfg,
+      bookings,
+      rateLimiter,
+      fields: validFields(date, "09:00"),
+    }),
+    "/embed",
+  )
+  const retry = await handleBookingSubmit(
+    stubContext({
+      config: cfg,
+      bookings,
+      rateLimiter,
+      fields: validFields(date, "09:00", { "answer-1": "Search" }),
+    }),
+    "/embed",
+  )
+  const path = locationPath(retry)
+  assert(path.startsWith("/embed/confirmed?id="), path)
+})
+
+Deno.test("mig#179: a valid honeypot submission still uses up the attempt", async () => {
+  const cfg = fakeConfig()
+  await using file = await tempDataFile()
+  const bookings = new BookingsStore({ filePath: file.path })
+  await bookings.init()
+  const date = futureWeekday(3, HOST_TZ)
+  const rateLimiter = new MemoryRateLimiter({ windowMs: 300_000, limit: 1 })
+
+  const bot = await handleBookingSubmit(
+    stubContext({
+      config: cfg,
+      bookings,
+      rateLimiter,
+      fields: validFields(date, "09:00", { website: "http://spam.example" }),
+    }),
+    "",
+  )
+  assert(locationPath(bot).startsWith("/confirmed?id=fake"))
+
+  const next = await handleBookingSubmit(
+    stubContext({
+      config: cfg,
+      bookings,
+      rateLimiter,
+      fields: validFields(date, "09:00"),
+    }),
+    "",
+  )
+  assertStringIncludes(
+    new URL(next.headers.get("location")!).searchParams.get("err") ?? "",
+    "Too many attempts",
+  )
+  assertEquals(bookings.list().length, 0)
 })
 
 // ─── Honeypot ──────────────────────────────────────────────────────────
