@@ -2038,6 +2038,35 @@ Deno.test("mig#59: two headerless direct clients get separate buckets", async ()
   assertEquals(separate, true)
 })
 
+// mig#177: a home or VPS IPv6 line hands one client a whole /64, so
+// keying on the full address let it rotate addresses past the limit.
+Deno.test("mig#177: two IPv6 addresses in one /64 share a bucket", async () => {
+  const separate = await landInSeparateBuckets(
+    fakeConfig(),
+    { remoteAddr: "2001:db8:1:2::1" },
+    { remoteAddr: "2001:db8:1:2:ffff:ffff:ffff:fffe" },
+  )
+  assertEquals(separate, false)
+})
+
+Deno.test("mig#177: IPv6 addresses in different /64s get separate buckets", async () => {
+  const separate = await landInSeparateBuckets(
+    fakeConfig(),
+    { remoteAddr: "2001:db8:1:2::1" },
+    { remoteAddr: "2001:db8:1:3::1" },
+  )
+  assertEquals(separate, true)
+})
+
+Deno.test("mig#177: a trusted proxy header's IPv6 addresses share a /64 bucket", async () => {
+  const separate = await landInSeparateBuckets(
+    { ...fakeConfig(), trustedProxyHeader: "x-real-ip" },
+    { headers: { "x-real-ip": "2001:db8:1:2::1" } },
+    { headers: { "x-real-ip": "2001:db8:1:2::2" } },
+  )
+  assertEquals(separate, false)
+})
+
 Deno.test("mig#59: one headerless direct client keeps one bucket", async () => {
   const separate = await landInSeparateBuckets(
     fakeConfig(),
