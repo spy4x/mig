@@ -19,6 +19,10 @@ export interface Booking {
   date: string // YYYY-MM-DD in host TZ
   time: string // HH:MM in host TZ
   hostTz: string
+  /** The meeting's length in minutes, `SLOT_DURATION_MIN` when it was
+   *  booked. A booking stored before mig#176 has none and counts as
+   *  the current `SLOT_DURATION_MIN`. */
+  durationMin?: number
   guestName: string
   guestEmail: string
   guestTz?: string // optional, captured client-side if present

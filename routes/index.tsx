@@ -105,9 +105,10 @@ export default define.page(function Index(ctx) {
     return today.slice(0, 8) + "01"
   })()
 
+  const bookings = ctx.state.bookings.list()
   const dates = candidates.map((d) => {
     // offeredSlots gives nothing for a blocked date or one past the horizon.
-    const slots = offeredSlots(cfg, d, ctx.state.bookings.forDate(d), now)
+    const slots = offeredSlots(cfg, d, bookings, now)
       .filter((s) => s.available).length
     return { date: d, slots }
   })
@@ -124,9 +125,7 @@ export default define.page(function Index(ctx) {
   // the island's props are in the page, so a booked time left here
   // would show the host's busy times, and a header taken from a booked
   // first time could carry another offset than the first time shown.
-  const offered = date
-    ? offeredSlots(cfg, date, ctx.state.bookings.forDate(date), now)
-    : []
+  const offered = date ? offeredSlots(cfg, date, bookings, now) : []
   const daySlots = offered.filter((s) => s.available)
   const dayFull = offered.length > 0 && daySlots.length === 0
 
