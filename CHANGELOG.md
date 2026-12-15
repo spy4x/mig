@@ -8,6 +8,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Security
 
+- The booking rate limit counts an IPv6 visitor's whole /64 as one visitor, and
+  each IPv6 /48 gets ten times the limit on top, so one address allocation can
+  no longer rotate addresses past the limit. It tracks at most 10,000 visitors
+  per 5 minutes, so a flood of new addresses no longer grows memory without end;
+  when full, a new visitor waits until one falls idle.
 - `/api/slots` lists only the times a guest can book. It used to list booked
   times too, marked `available: false`, so anyone could read when the host was
   busy. A new `full` field says a day's times are all taken.

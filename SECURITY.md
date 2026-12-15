@@ -50,7 +50,8 @@ coordinate disclosure on a timeline that makes sense for the actual exposure.
 
 **In scope:**
 
-- Spam protection (honeypot + per-IP rate limit).
+- Spam protection (honeypot + rate limit per IPv4 address or IPv6 /64, with a
+  coarser limit per IPv6 /48 and at most 10,000 tracked visitors per 5 minutes).
 - Tampering with cancel links (HMAC-SHA-256 of random token).
 - Email injection (arktype-validated fields; SMTP via `@spy4x/email`).
 - Booking slot conflicts (atomic mutex around read-modify-write).

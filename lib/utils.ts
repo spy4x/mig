@@ -3,12 +3,12 @@
 import { createDefine } from "fresh"
 import type { BookingsStore } from "./bookings.ts"
 import type { Config } from "./types.ts"
-import type { MemoryRateLimiter } from "@spy4x/platform/rate-limit/memory"
+import type { BookingRateLimiter } from "./rate-limit.ts"
 
 export interface State {
   config: Config
   bookings: BookingsStore
-  rateLimiter: MemoryRateLimiter
+  rateLimiter: BookingRateLimiter
 }
 
 export const define = createDefine<State>()

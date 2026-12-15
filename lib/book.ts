@@ -23,11 +23,7 @@ import {
   CalendarOutcome,
   removeBookingFromCalendar,
 } from "./calendar.ts"
-import {
-  clientIp,
-  clientIpBucket,
-  humanRetry,
-} from "@spy4x/platform/rate-limit/client-ip"
+import { clientIp, humanRetry } from "@spy4x/platform/rate-limit/client-ip"
 import { EARLIEST_DATE } from "./clock.ts"
 import {
   isDateOpen,
@@ -258,13 +254,14 @@ export async function handleBookingSubmit(
     return errRedirect(issue.message, redirectState, issue.path[0])
   }
 
-  // Rate limit per IP; an IPv6 client owns a whole /64, so it counts as one (mig#177).
+  // Rate limit per client address; an IPv6 client owns a whole /64, so it
+  // counts as one (mig#177), and its /48 has a coarser limit too (mig#185).
   // Checked after validation, so a typo does not use up the visitor's only
   // attempt in the window (mig#179): a refused form books, mails and stores
   // nothing, and checking it costs no more than reading the bounded body
   // above. Checked before the honeypot, so a bot still uses up its attempts
   // and cannot tell a fake success from a rate limit by trying again.
-  const limit = ctx.state.rateLimiter.check(clientIpBucket(ip))
+  const limit = ctx.state.rateLimiter.check(ip)
   if (!limit.allowed) {
     return errRedirect(
       `Too many attempts. Try again in ${humanRetry(limit.retryAfterMs)}.`,
