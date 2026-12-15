@@ -220,3 +220,13 @@ Deno.test("a failed write or delete pushes an ntfy alert when ntfy is configured
   assert(pushes[1].includes("could not be deleted from Jane Doe's calendar"))
   for (const push of pushes) assertFalse(push.includes(TEST_CALDAV.password))
 })
+
+// mig#186 — the calendar event ends when the booked meeting ends, not
+// after today's SLOT_DURATION_MIN.
+Deno.test("the calendar event ends after the booking's stored duration", async () => {
+  using dav = fakeCalDav()
+  const cfg = { ...fakeConfig(), slotDurationMin: 60 }
+  await addBookingToCalendar(cfg, { ...BOOKING, durationMin: 45 }, CANCEL_URL)
+  const ics = dav.requests[0].body
+  assert(ics.includes("DTEND:20261030T094500Z"), ics)
+})

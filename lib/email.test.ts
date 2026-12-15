@@ -854,3 +854,16 @@ Deno.test("SMTP_ALLOW_PLAINTEXT sends through a relay without STARTTLS", async (
     smtp.close()
   }
 })
+
+// mig#186 — both invites end when the booked meeting ends, not after
+// today's SLOT_DURATION_MIN.
+Deno.test("both booking invites end after the booking's stored duration", () => {
+  const { guest, owner } = buildBookingEmails(
+    { ...makeConfig(), slotDurationMin: 60 },
+    { ...makeBooking("America/New_York"), durationMin: 45 },
+    "https://mig.example.com/cancel",
+  )
+  for (const mail of [guest, owner]) {
+    assertStringIncludes(mail.attachments![0].content, "DTEND:20260828T084500Z")
+  }
+})

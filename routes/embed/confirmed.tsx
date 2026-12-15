@@ -68,7 +68,6 @@ export default define.page<typeof handler>(
           {...data}
           hostName={cfg.hostName}
           meetingUrl={cfg.meetingUrl}
-          slotDurationMin={cfg.slotDurationMin}
           backHref={pickerHref("/embed", undefined, null, theme)}
           cancelTarget="_blank"
           cancelledMainClass="flex-1 px-4 py-4 outline-hidden sm:px-6 sm:py-6"

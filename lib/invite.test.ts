@@ -505,3 +505,29 @@ Deno.test("bookingIcs — a slot in the repeated fall-back hour starts at its fi
 
   assertEquals(ics.includes("DTSTART:20261025T003000Z\r\n"), true)
 })
+
+// mig#186 — the invite ends when the booked meeting ends, even after
+// SLOT_DURATION_MIN changes; a booking stored without a duration falls
+// back to today's setting.
+Deno.test("bookingIcs — DTEND uses the booking's stored duration, else SLOT_DURATION_MIN", () => {
+  const cfg = { ...makeConfig(), slotDurationMin: 60 }
+  const b: Booking = {
+    id: "01HXYZBK8M",
+    createdAt: "2026-08-25T16:42:00.000Z",
+    date: "2026-08-28",
+    time: "10:00",
+    hostTz: "Europe/Berlin",
+    guestName: "Client",
+    guestEmail: "client@example.com",
+    cancelTokenHash: "h",
+    status: "active",
+  }
+  const stored = bookingIcs(
+    { ...b, durationMin: 45 },
+    cfg,
+    "https://x.example/c",
+  )
+  assertEquals(stored.includes("DTEND:20260828T084500Z"), true, stored)
+  const legacy = bookingIcs(b, cfg, "https://x.example/c")
+  assertEquals(legacy.includes("DTEND:20260828T090000Z"), true, legacy)
+})

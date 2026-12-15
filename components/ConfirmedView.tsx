@@ -30,7 +30,6 @@ import type { ConfirmedBooking, ConfirmedData } from "../lib/confirmed-data.ts"
 export interface ConfirmedViewProps extends ConfirmedData {
   hostName: string
   meetingUrl: string
-  slotDurationMin: number
   /** Where "back to booking" / "book another time" links go. */
   backHref: string
   /** Set to "_blank" to open the cancel link in a new tab. Omitted on
@@ -65,7 +64,6 @@ export function ConfirmedView(props: ConfirmedViewProps) {
     booking,
     hostName,
     meetingUrl,
-    slotDurationMin,
     backHref,
     cancelTarget,
     cancelledMainClass = DEFAULT_CANCELLED_MAIN_CLASS,
@@ -166,7 +164,7 @@ export function ConfirmedView(props: ConfirmedViewProps) {
           <dl class="divide-y divide-subtle">
             <Detail label="Date" value={dateLabel} />
             <Detail label="Time" value={timeLabel} />
-            <Detail label="Duration" value={`${slotDurationMin} minutes`} />
+            <Detail label="Duration" value={`${b.durationMin} minutes`} />
             <Detail
               label="Join"
               value={

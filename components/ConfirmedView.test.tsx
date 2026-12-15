@@ -14,6 +14,7 @@ const BOOKING: ConfirmedBooking = {
   guestName: "Visitor",
   guestEmail: "visitor@example.com",
   cancelToken: "faketoken",
+  durationMin: 30,
 }
 
 function render(overrides: Partial<ConfirmedViewProps>): string {
@@ -24,7 +25,6 @@ function render(overrides: Partial<ConfirmedViewProps>): string {
       booking={BOOKING}
       hostName="Jane Doe"
       meetingUrl="https://video.example.com/jane"
-      slotDurationMin={30}
       backHref="/"
       {...overrides}
     />,
@@ -125,4 +125,10 @@ Deno.test("the booked page's two buttons sit together: centred from sm, stacked 
       `${label} is as wide as its label from sm`,
     )
   }
+})
+
+// mig#186 — the booked page shows the length the booking was made with.
+Deno.test("the booked page shows the booking's own duration", () => {
+  const html = render({ booking: { ...BOOKING, durationMin: 45 } })
+  assert(html.includes("45 minutes"), html)
 })
