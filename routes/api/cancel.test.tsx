@@ -739,18 +739,44 @@ Deno.test("of two cancels at once, the second keeps the first one's record and s
       file.path,
     )
 
-    const [first, second] = await Promise.all([
+    // Hold the store's mutex until both cancels have passed the route's
+    // first "already cancelled" check and queued for the mutex, so the
+    // check under the mutex is what has to stop the second one. Which
+    // cancel queues first depends on when each token hash finishes, so
+    // the winner is read from the answers, never assumed (mig#184).
+    const store = state.bookings
+    const realMutate = store.mutate.bind(store)
+    let release!: () => void
+    const held = new Promise<void>((resolve) => release = resolve)
+    let queued = 0
+    store.mutate = (fn) => {
+      if (++queued === 2) release()
+      return realMutate(fn)
+    }
+    const gate = realMutate(() => held)
+
+    const answers = await Promise.all([
       cancelWith(state, guestLink),
       cancelWith(state, ownerLink),
     ])
+    await gate
 
-    assertEquals(state.bookings.get(id)?.cancelledBy, "guest")
-    assertEquals(new URL(first.headers.get("location")!).pathname, "/confirmed")
-    assertEquals(new URL(second.headers.get("location")!).pathname, "/cancel")
+    assertEquals(queued, 2, "both cancels reached the mutex")
+    const paths = answers.map((r) =>
+      new URL(r.headers.get("location")!).pathname
+    )
+    assertEquals([...paths].sort(), ["/cancel", "/confirmed"])
+    const winner = paths[0] === "/confirmed" ? "guest" : "owner"
+    assertEquals(store.get(id)?.cancelledBy, winner)
     assertEquals(mails.map((m) => m.to).sort(), [
       "jane@example.com",
       "visitor@example.com",
     ])
+    const guestMail = mails.find((m) => m.to === "visitor@example.com")!.text
+    const byLine = winner === "guest"
+      ? "Cancelled by: you"
+      : "Cancelled by: Jane Doe"
+    assert(guestMail.includes(byLine), guestMail)
   } finally {
     setTransportForTesting({ sendMail: () => Promise.resolve({}) })
   }

@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert"
+import { assert, assertEquals } from "@std/assert"
 import {
   canonicalTimeZone,
   canonicalTimeZoneOr,
@@ -95,7 +95,13 @@ Deno.test("formatHostDateIn + formatHostClockIn convert host-local wall clock in
 Deno.test("canonicalTimeZone: fixes casing and slash-less aliases, never renames a valid modern zone", () => {
   assertEquals(canonicalTimeZone("japan"), "Asia/Tokyo")
   assertEquals(canonicalTimeZone("Japan"), "Asia/Tokyo")
-  assertEquals(canonicalTimeZone("EST5EDT"), "America/New_York")
+  // EST5EDT has no "/", so Intl resolves it, but the name it answers is
+  // the runtime's ICU data: America/New_York up to Deno 2.9.7, EST5EDT
+  // itself from Deno 2.9.9 (mig#184). Both name New York's rules; what
+  // mig needs is that any casing resolves to that same runtime name.
+  const est = canonicalTimeZone("EST5EDT")
+  assert(["America/New_York", "EST5EDT"].includes(est), est)
+  assertEquals(canonicalTimeZone("est5edt"), est)
   assertEquals(canonicalTimeZone("america/new_york"), "America/New_York")
   // mig#15 round 2: routing every zone through Intl's resolvedOptions()
   // (round 1's approach) rewrote these four modern names to their
