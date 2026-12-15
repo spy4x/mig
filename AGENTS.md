@@ -93,6 +93,7 @@ src/
 │   ├── book.ts              — POST /api/book + POST /embed/book handler
 │   ├── confirmed-data.ts    — shared /confirmed + /embed/confirmed lookup
 │   ├── picker-links.ts      — basePath-aware hrefs + pushed addresses for the picker
+│   ├── picker-state.ts      — the picker's slot loader (abort + stale guard) and Back/Forward sync
 │   ├── guest-tz-script.ts   — inline timezone-capture script for /embed's form
 │   ├── theme.ts             — theme bootstrap script + /embed's ?theme= parser
 │   ├── height-report-script.ts — /embed's postMessage height-reporting script
