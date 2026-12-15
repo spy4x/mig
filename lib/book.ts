@@ -207,8 +207,8 @@ export async function handleBookingSubmit(
   // confirmation (mig#15 round 2 — see each call site below).
   //
   // mig#18: these come straight off the wire, before BookingSchema's
-  // own length limits run (a rate-limited or otherwise-early-failing
-  // request never reaches `safeParse` below) — an attacker sending a
+  // own length limits run (a request that fails validation redirects
+  // with them as sent) — an attacker sending a
   // 200,000-character `date` or `tz` would otherwise ride, uncapped,
   // straight into the redirect's `Location` header. Capped here, not
   // just left to the redirect target's own route to re-reject, so the
@@ -230,14 +230,6 @@ export async function handleBookingSubmit(
     slot: capRedirectField(String(form.get("slot") || "") || undefined),
   }
 
-  // Rate limit per IP; an IPv6 client owns a whole /64, so it counts as one (mig#177).
-  const limit = ctx.state.rateLimiter.check(clientIpBucket(ip))
-  if (!limit.allowed) {
-    return errRedirect(
-      `Too many attempts. Try again in ${humanRetry(limit.retryAfterMs)}.`,
-      redirectDateTz,
-    )
-  }
   const parsed = BookingSchema.safeParse({
     name: form.get("name"),
     email: form.get("email"),
@@ -264,6 +256,20 @@ export async function handleBookingSubmit(
   if (!answers.success) {
     const issue = answers.error.issues[0]
     return errRedirect(issue.message, redirectState, issue.path[0])
+  }
+
+  // Rate limit per IP; an IPv6 client owns a whole /64, so it counts as one (mig#177).
+  // Checked after validation, so a typo does not use up the visitor's only
+  // attempt in the window (mig#179): a refused form books, mails and stores
+  // nothing, and checking it costs no more than reading the bounded body
+  // above. Checked before the honeypot, so a bot still uses up its attempts
+  // and cannot tell a fake success from a rate limit by trying again.
+  const limit = ctx.state.rateLimiter.check(clientIpBucket(ip))
+  if (!limit.allowed) {
+    return errRedirect(
+      `Too many attempts. Try again in ${humanRetry(limit.retryAfterMs)}.`,
+      redirectDateTz,
+    )
   }
 
   // Honeypot — silently accept and pretend to succeed (no booking).

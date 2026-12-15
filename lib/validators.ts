@@ -98,7 +98,11 @@ const EmailRule = type("string").pipe((s: string, ctx) => {
  *  reason is cut to the same length (routes/api/cancel.ts). */
 export const NOTES_MAX_LENGTH = 500
 
-const NotesRule = type("string").pipe((s: string, ctx) => {
+// A form post sends a textarea's line breaks as "\r\n", so 500 characters
+// typed under `maxLength={500}` can arrive longer (mig#179). Each break counts
+// once, as the browser counts it, and is stored, mailed and invited as "\n".
+const NotesRule = type("string").pipe((raw: string, ctx) => {
+  const s = raw.replace(/\r\n?/g, "\n")
   if (s.length > NOTES_MAX_LENGTH) {
     return ctx.reject({ message: "Enter notes of 500 characters or fewer." })
   }
