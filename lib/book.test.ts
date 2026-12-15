@@ -19,6 +19,10 @@ import type { State } from "./utils.ts"
 import type { Config } from "./types.ts"
 import { BookingsStore } from "./bookings.ts"
 import { MemoryRateLimiter } from "@spy4x/platform/rate-limit/memory"
+import {
+  type BookingRateLimiter,
+  createBookingRateLimiter,
+} from "./rate-limit.ts"
 import { isUuid } from "@spy4x/platform/universal/uuid"
 import { offeredSlots, parseWeeklyAvailability } from "./availability.ts"
 import { futureWeekday } from "./test-dates.ts"
@@ -71,7 +75,7 @@ function stubContext(
   opts: {
     config: Config
     bookings: BookingsStore
-    rateLimiter: MemoryRateLimiter
+    rateLimiter: BookingRateLimiter
     fields: Record<string, string>
     headers?: Record<string, string>
     /** Socket peer address; defaults to one fixed direct client. */
@@ -790,6 +794,54 @@ Deno.test("a refused submission after the limit caps an oversized date or tz", a
   const url = new URL(loc)
   assertEquals(url.searchParams.get("date")?.length, 100)
   assertEquals(url.searchParams.get("tz")?.length, 100)
+})
+
+// mig#185: the validator trims guestTz, so a time zone padded with
+// thousands of spaces is valid and reaches the rate limit. The redirect it
+// gets must still cap the raw value it echoes back.
+Deno.test("mig#185: a rate-limited redirect caps a whitespace-padded valid tz", async () => {
+  const cfg = fakeConfig()
+  await using file = await tempDataFile()
+  const bookings = new BookingsStore({ filePath: file.path })
+  await bookings.init()
+  const date = futureWeekday(3, HOST_TZ)
+  const rateLimiter = new MemoryRateLimiter({ windowMs: 300_000, limit: 1 })
+  const first = await handleBookingSubmit(
+    stubContext({
+      config: cfg,
+      bookings,
+      rateLimiter,
+      fields: validFields(date, "09:00", { guestTz: "America/New_York" }),
+    }),
+    "",
+  )
+  assertEquals(first.status, 303)
+
+  const paddedTz = " ".repeat(20_000) + "America/New_York"
+  const res = await handleBookingSubmit(
+    stubContext({
+      config: cfg,
+      bookings,
+      rateLimiter,
+      fields: validFields(date, "09:30", { guestTz: paddedTz }),
+    }),
+    "",
+  )
+  assertEquals(res.status, 303)
+  const loc = res.headers.get("location")!
+  assertEquals(
+    loc.length < 1000,
+    true,
+    `Location header too long: ${loc.length}`,
+  )
+  const url = new URL(loc)
+  assertEquals(
+    url.searchParams.get("err")?.startsWith("Too many attempts"),
+    true,
+    loc,
+  )
+  assertEquals(url.searchParams.get("tz")?.length, 100)
+  assertEquals(url.searchParams.get("date"), date)
 })
 
 // mig#179: with RATE_LIMIT_PER_5MIN=1, a typo must not use up the only
@@ -1996,7 +2048,8 @@ async function landInSeparateBuckets(
   const bookings = new BookingsStore({ filePath: path })
   await bookings.init()
   const date = futureWeekday(3, HOST_TZ)
-  const rateLimiter = new MemoryRateLimiter({ windowMs: 300_000, limit: 1 })
+  // The limiter main.ts wires in: it, not book.ts, groups IPv6 by /64.
+  const rateLimiter = createBookingRateLimiter(1)
   const one = await handleBookingSubmit(
     stubContext({
       config,
