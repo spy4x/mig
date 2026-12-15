@@ -256,6 +256,9 @@ export default function BookingFlow(props: BookingFlowProps) {
     return () => globalThis.removeEventListener("popstate", onPop)
   }, [])
 
+  // Unmount aborts a slot load still in flight (mig#186).
+  useEffect(() => () => loader.reset(), [])
+
   // ─── URL sync ────────────────────────────────────────────────────
 
   function pushUrl(next: {

@@ -135,6 +135,7 @@ function confirmedData(overrides: Partial<ConfirmedData>): ConfirmedData {
       guestName: "Visitor",
       guestEmail: "visitor@example.com",
       cancelToken: "faketoken",
+      durationMin: 30,
     },
     ...overrides,
   }
@@ -806,6 +807,7 @@ Deno.test("mig#15: confirmed page shows the visitor's converted, labelled clock,
           guestName: "Visitor",
           guestEmail: "visitor@example.com",
           cancelToken: "faketoken",
+          durationMin: 30,
         },
       }))}
     />,
@@ -831,6 +833,7 @@ Deno.test("mig#15: confirmed page falls back to the labelled host clock when no 
           guestName: "Visitor",
           guestEmail: "visitor@example.com",
           cancelToken: "faketoken",
+          durationMin: 30,
         },
       }))}
     />,

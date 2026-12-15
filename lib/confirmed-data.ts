@@ -16,6 +16,9 @@ export interface ConfirmedBooking {
   guestName: string
   guestEmail: string
   cancelToken: string
+  /** The meeting's length in minutes: the stored one, or today's
+   *  SLOT_DURATION_MIN for a booking stored before mig#181. */
+  durationMin: number
 }
 
 export interface ConfirmedData {
@@ -67,6 +70,7 @@ export async function loadConfirmedData(
       guestName: booking.guestName,
       guestEmail: booking.guestEmail,
       cancelToken: token,
+      durationMin: booking.durationMin ?? cfg.slotDurationMin,
     },
   }
 }

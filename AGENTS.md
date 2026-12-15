@@ -268,11 +268,12 @@ deno task build && deno task embed:check
 
 `scripts/embed-check.ts` frames the built `/embed` in Chromium and checks that
 picking a day and a time needs no page load, that each step posts a new
-`mig:height`, and that a booking completes both with and without JavaScript. It
-uses the same Playwright pin, Chromium install and SMTP sink as the screenshots
-script. CI runs it as the `embed-check` step on every pull request and push to
-`main`; run it by hand before pushing a change to `/embed`, `BookingFlow` or the
-height script.
+`mig:height`, that a booking completes both with and without JavaScript, and
+that the Change buttons clear a failed slot load and reload a day's times after
+Back (`/api/slots` answers 500 on demand). It uses the same Playwright pin,
+Chromium install and SMTP sink as the screenshots script. CI runs it as the
+`embed-check` step on every pull request and push to `main`; run it by hand
+before pushing a change to `/embed`, `BookingFlow` or the height script.
 
 ## Lighthouse check
 

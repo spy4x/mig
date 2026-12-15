@@ -9,6 +9,8 @@
 //     of the step now showing (mig#125);
 //   - with JavaScript, the form still books and lands on
 //     /embed/confirmed;
+//   - with JavaScript, Change on the day clears a failed slot load, and
+//     Change on the time reloads the day's times after Back (mig#186);
 //   - without JavaScript, the same flow books end to end through
 //     plain links and a form post.
 //
@@ -53,8 +55,14 @@ interface Frame {
   ): Promise<unknown>
 }
 
+interface Route {
+  fulfill(opts: { status: number; body?: string }): Promise<void>
+  continue(): Promise<void>
+}
+
 interface Page extends Frame {
   goto(url: string, opts?: { waitUntil?: string }): Promise<unknown>
+  route(url: string, handler: (route: Route) => Promise<void>): Promise<void>
   setContent(html: string): Promise<void>
   frames(): Frame[]
 }
@@ -336,6 +344,80 @@ async function withJavaScript(browser: Browser, local: string, smtp: {
   }
 }
 
+/**
+ * BookingFlow's Change buttons and its slot loader (mig#178, mig#186):
+ * Change on the day must clear a failed load's error, and Change on the
+ * time must load the day's times when the load Back started failed.
+ */
+async function pickerWiring(browser: Browser, local: string) {
+  const ctx = await browser.newContext({
+    timezoneId: VISITOR_TZ,
+    locale: "en-US",
+    viewport: { width: 800, height: 900 },
+  })
+  try {
+    const page = await ctx.newPage()
+    let failSlots = false
+    await page.route(
+      "**/api/slots?*",
+      (route) =>
+        failSlots
+          ? route.fulfill({ status: 500, body: "{}" })
+          : route.continue(),
+    )
+    await page.goto(`${local}/embed`)
+    await page.waitForURL(/[?&]tz=/, { timeout: 15_000 })
+    const date = await pickDate(page)
+    const day = page.locator(
+      `section[aria-labelledby="step-date"] button[data-calendar-date="${date}"]`,
+    )
+    await day.waitFor({ timeout: 15_000 })
+    const loadError = page.locator(`text=Could not load times`)
+    const slotButton = page.locator(
+      `section[aria-labelledby="step-time"] button:not([disabled])`,
+    ).first()
+
+    failSlots = true
+    await day.click()
+    await loadError.waitFor({ timeout: 15_000 })
+    await page.locator(`button[aria-label="Change date"]`).click()
+    await page.locator(DATE_CELL).first().waitFor()
+    check(
+      await loadError.count() === 0,
+      "Change on the day clears the failed load's error",
+    )
+
+    failSlots = false
+    await day.click()
+    await slotButton.click()
+    await page.locator(FORM).waitFor({ timeout: 15_000 })
+    const withSlot = page.url()
+    await page.locator(`button[aria-label="Change date"]`).click()
+    await page.locator(DATE_CELL).first().waitFor()
+
+    // Back returns to the picked time; its load of the day's times fails.
+    failSlots = true
+    await page.evaluate(`history.back()`)
+    await loadError.waitFor({ timeout: 15_000 })
+    check(
+      page.url() === withSlot,
+      `Back returns to the picked time (${page.url()})`,
+    )
+    failSlots = false
+    await page.locator(`button[aria-label="Change time"]`).click()
+    const shown = await slotButton.waitFor({ timeout: 15_000 }).then(
+      () => true,
+      () => false,
+    )
+    check(
+      shown && await loadError.count() === 0,
+      "Change on the time after Back loads that day's times",
+    )
+  } finally {
+    await ctx.close()
+  }
+}
+
 async function withoutJavaScript(browser: Browser, local: string, smtp: {
   mails: unknown[]
 }) {
@@ -451,6 +533,7 @@ async function main(): Promise<void> {
       // The parent page is about:blank framing a loopback address.
       args: ["--disable-features=LocalNetworkAccessChecks"],
     })
+    await pickerWiring(browser, local)
     await withJavaScript(browser, local, smtp)
     await withoutJavaScript(browser, local, smtp)
   } finally {

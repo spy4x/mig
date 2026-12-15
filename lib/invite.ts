@@ -81,9 +81,9 @@ export function bookingInvite(
 ): { event: IcsEvent; options: IcsOptions } {
   const start = zonedDateTime(booking.date, booking.time, booking.hostTz)
   displayTz = canonicalTimeZoneOr(displayTz, booking.hostTz)
-  const end = new Date(
-    start.getTime() + config.slotDurationMin * 60_000,
-  )
+  // A booking stored before mig#181 has no duration of its own.
+  const durationMin = booking.durationMin ?? config.slotDurationMin
+  const end = new Date(start.getTime() + durationMin * 60_000)
 
   const summary = `Meeting with ${config.hostName}`
 

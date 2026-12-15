@@ -20,7 +20,6 @@ export default define.page<typeof handler>(function Confirmed({ data, state }) {
         {...data}
         hostName={cfg.hostName}
         meetingUrl={cfg.meetingUrl}
-        slotDurationMin={cfg.slotDurationMin}
         backHref="/"
       />
       <Footer
