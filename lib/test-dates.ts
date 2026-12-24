@@ -5,6 +5,16 @@
 
 import { addDays, dayOfWeek, isoDateInTz } from "@spy4x/time/tz"
 
+/** The strictly next weekday after `isoDate` in `tz`, skipping
+ *  Saturday and Sunday. */
+export function nextWeekday(isoDate: string, tz: string): string {
+  let d = addDays(isoDate, 1, tz)
+  while (dayOfWeek(d, tz) === "SAT" || dayOfWeek(d, tz) === "SUN") {
+    d = addDays(d, 1, tz)
+  }
+  return d
+}
+
 /** A weekday at least `daysAhead` days out in `tz`, so it clears the
  *  minimum notice and lands inside MON-FRI availability whichever day
  *  the suite runs on. `now` fixes "today" for a test of this helper. Near

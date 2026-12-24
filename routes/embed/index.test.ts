@@ -15,7 +15,7 @@ import { BookingsStore } from "../../lib/bookings.ts"
 import { MemoryRateLimiter } from "@spy4x/platform/rate-limit/memory"
 import { parseWeeklyAvailability } from "../../lib/availability.ts"
 import { addDays, isoDateInTz, zonedDateTime } from "@spy4x/time/tz"
-import { futureWeekday } from "../../lib/test-dates.ts"
+import { futureWeekday, nextWeekday } from "../../lib/test-dates.ts"
 import EmbedPage, { handler } from "./index.tsx"
 import type { EmbedData } from "./index.tsx"
 import { tempDataFile } from "../../lib/test-temp.ts"
@@ -181,7 +181,7 @@ Deno.test("a booked time is left out of the slots /embed hands the island", asyn
 Deno.test("/embed's calendar counts one free time fewer on a day with a booking", async () => {
   // MON-FRI 09:00-17:00 in 30-minute slots: 16 times a day.
   const date = bookableDate()
-  const next = futureWeekday(3, HOST_TZ)
+  const next = nextWeekday(date, HOST_TZ)
   const data = await handlerData(
     "http://localhost/embed",
     { minNoticeHours: 0 },
