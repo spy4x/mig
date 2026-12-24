@@ -25,7 +25,7 @@ import {
 } from "./rate-limit.ts"
 import { isUuid } from "@spy4x/platform/universal/uuid"
 import { offeredSlots, parseWeeklyAvailability } from "./availability.ts"
-import { futureWeekday } from "./test-dates.ts"
+import { futureWeekday, nextWeekday } from "./test-dates.ts"
 import { setTransportForTesting } from "./email.ts"
 import { handleBookingSubmit } from "./book.ts"
 import { tempDataFile } from "./test-temp.ts"
@@ -1272,7 +1272,7 @@ Deno.test("a failed owner send and a failed guest send redirect with the same ne
     setTransportForTesting(
       failingAddressTransport("visitor@example.com", []),
     )
-    const guestFailsDate = futureWeekday(4, HOST_TZ)
+    const guestFailsDate = nextWeekday(ownerFailsDate, HOST_TZ)
     const guestFailsRes = await handleBookingSubmit(
       stubContext({
         config: cfg,
